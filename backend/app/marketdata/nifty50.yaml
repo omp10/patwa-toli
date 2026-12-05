@@ -1,0 +1,56 @@
+# NIFTY 50 constituents and index weights (SOW 4.5, Parameter 02).
+# VERIFY against NSE's current list (niftyindices.com -> ind_nifty50list.csv) and the
+# monthly factsheet before relying on this; NSE rebalances semi-annually.
+# weight: % of index (fill from factsheet). null = unknown -> equal weight fallback.
+as_of: null
+constituents:
+  - {symbol: ADANIENT, weight: null}
+  - {symbol: ADANIPORTS, weight: null}
+  - {symbol: APOLLOHOSP, weight: null}
+  - {symbol: ASIANPAINT, weight: null}
+  - {symbol: AXISBANK, weight: null}
+  - {symbol: BAJAJ-AUTO, weight: null}
+  - {symbol: BAJFINANCE, weight: null}
+  - {symbol: BAJAJFINSV, weight: null}
+  - {symbol: BEL, weight: null}
+  - {symbol: BHARTIARTL, weight: null}
+  - {symbol: CIPLA, weight: null}
+  - {symbol: COALINDIA, weight: null}
+  - {symbol: DRREDDY, weight: null}
+  - {symbol: EICHERMOT, weight: null}
+  - {symbol: ETERNAL, weight: null}
+  - {symbol: GRASIM, weight: null}
+  - {symbol: HCLTECH, weight: null}
+  - {symbol: HDFCBANK, weight: null}
+  - {symbol: HDFCLIFE, weight: null}
+  - {symbol: HINDALCO, weight: null}
+  - {symbol: HINDUNILVR, weight: null}
+  - {symbol: ICICIBANK, weight: null}
+  - {symbol: INDIGO, weight: null}
+  - {symbol: INFY, weight: null}
+  - {symbol: ITC, weight: null}
+  - {symbol: JIOFIN, weight: null}
+  - {symbol: JSWSTEEL, weight: null}
+  - {symbol: KOTAKBANK, weight: null}
+  - {symbol: LT, weight: null}
+  - {symbol: M&M, weight: null}
+  - {symbol: MARUTI, weight: null}
+  - {symbol: MAXHEALTH, weight: null}
+  - {symbol: NESTLEIND, weight: null}
+  - {symbol: NTPC, weight: null}
+  - {symbol: ONGC, weight: null}
+  - {symbol: POWERGRID, weight: null}
+  - {symbol: RELIANCE, weight: null}
+  - {symbol: SBILIFE, weight: null}
+  - {symbol: SBIN, weight: null}
+  - {symbol: SHRIRAMFIN, weight: null}
+  - {symbol: SUNPHARMA, weight: null}
+  - {symbol: TATACONSUM, weight: null}
+  - {symbol: TMPV, weight: null}
+  - {symbol: TATASTEEL, weight: null}
+  - {symbol: TCS, weight: null}
+  - {symbol: TECHM, weight: null}
+  - {symbol: TITAN, weight: null}
+  - {symbol: TRENT, weight: null}
+  - {symbol: ULTRACEMCO, weight: null}
+  - {symbol: WIPRO, weight: null}

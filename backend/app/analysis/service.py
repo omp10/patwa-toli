@@ -1,0 +1,146 @@
+"""Analytical Engine worker (SOW 3.2): evaluates the ten parameters on every completed
+candle of the active timeframe, and refreshes a display copy every 30 seconds."""
+import asyncio
+import json
+import logging
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.analysis.engine import AnalysisResult, run
+from app.analysis import snapshot
+from app.analysis.loader import InputLoader
+from app.candles.service import CLOSED_CHANNEL
+from app.alerts.service import Alerts
+from app.db.models import AnalysisRun, Decision as DecisionRow
+from app.decision.engine import Decision, decide
+from app.strategy.config import StrategyConfig
+from app.strategy.store import CHANNEL as CONFIG_CHANNEL, active_config
+
+log = logging.getLogger(__name__)
+LATEST_KEY = "analysis:latest"
+UPDATED_CHANNEL = "analysis:updated"
+DECISION_KEY = "decision:latest"
+DECISION_CHANNEL = "decision:new"   # confirmed (candle-close) decisions only; Phase 6 listens here
+
+
+class AnalysisService:
+    def __init__(self, redis: Redis, sessions: async_sessionmaker[AsyncSession], cfg: StrategyConfig,
+                 refresh_seconds: int = 30):
+        self.r, self.sessions, self.cfg = redis, sessions, cfg
+        self.loader = InputLoader(redis, sessions, cfg)
+        self.refresh_seconds = refresh_seconds
+        self.config_version_id: int | None = None
+        self.alerts = Alerts(redis, sessions)
+        self.last_condition: str | None = None
+
+    async def ensure_config_version(self) -> int:
+        """Use the active (database) configuration and remember its version id (SOW 14.5, 18)."""
+        self.config_version_id, cfg = await active_config(self.sessions)
+        if cfg != self.cfg:
+            self.cfg = cfg
+            self.loader = InputLoader(self.r, self.sessions, cfg)
+        return self.config_version_id
+
+    async def _config_watch(self) -> None:
+        pubsub = self.r.pubsub()
+        await pubsub.subscribe(CONFIG_CHANNEL)
+        async for m in pubsub.listen():
+            if m.get("type") == "message":
+                await self.ensure_config_version()
+                log.info("strategy config reloaded: %s", self.cfg.version)
+
+    async def _alerts(self, dec: Decision) -> None:
+        """Signal alerts on confirmed decisions (SOW 11.10)."""
+        a, cond = self.alerts, dec.condition
+        side = {"BULLISH": "CALL", "BEARISH": "PUT"}.get(cond)
+        scores = f"bull {dec.bullish_score:.0f} / bear {dec.bearish_score:.0f}"
+        info = {"classification": dec.classification, "bullish": dec.bullish_score, "bearish": dec.bearish_score,
+                "contract": dec.contract["quote"]["symbol"] if dec.contract else None}
+        if self.last_condition is not None and cond != self.last_condition:
+            await a.emit("direction_change", f"Market condition {self.last_condition} -> {cond} ({scores})", **info)
+        self.last_condition = cond
+        if side and dec.classification == "A_PLUS":
+            await a.emit("new_a_plus", f"A+ {cond.lower()} setup ({scores})", **info)
+        if side and dec.classification == "QUALIFIED":
+            await a.emit("qualified_setup", f"Qualified {cond.lower()} setup ({scores})", **info)
+        if side and dec.classification in self.cfg.decision.entry_classes and not dec.contract_ok:
+            failed = set((dec.contract or {}).get("failed", []))
+            text = " ".join(dec.required_confirmations).lower()
+            if "liquidity" in failed or "spread" in failed or "depth" in failed or "liquid" in text:
+                await a.emit("contract_liquidity", f"{side} setup but no liquid contract: "
+                                                   f"{', '.join(sorted(failed)) or 'see decision'}", **info)
+            if "expiry" in failed or "expiry" in text:
+                await a.emit("expiry_restriction", f"{side} setup blocked by the expiry-day rule", **info)
+        if side and dec.classification in self.cfg.decision.entry_classes:
+            await a.emit(f"buy_{side.lower()}", f"BUY {side} signal: {info['contract'] or 'no contract'} "
+                                                f"({dec.classification}, {scores})", **info)
+        if dec.entry_permitted:
+            await a.emit("entry_confirmed", f"Entry confirmed on candle close: BUY {side} {info['contract']}", **info)
+        elif cond == "NEUTRAL":
+            await a.emit("neutral", f"Neutral market ({scores})", **info)
+        elif cond == "NO_TRADE":
+            await a.emit("no_trade", f"NO TRADE: {dec.no_trade_reason or 'conditions not met'}", **info)
+
+    async def evaluate(self, trigger: str, persist: bool) -> tuple[AnalysisResult, Decision]:
+        x = await self.loader.load(self.cfg.timeframes.active)
+        res = run(x, self.cfg)
+        payload = {**res.to_dict(), "trigger": trigger}
+        dec = decide(payload, self.cfg, trigger)
+        dec_payload = json.dumps(dec.to_dict(), default=str)
+        await self.r.set(LATEST_KEY, json.dumps(payload, default=str))
+        await self.r.set(DECISION_KEY, dec_payload)
+        await self.r.publish(UPDATED_CHANNEL, json.dumps({"ts": payload["ts"], "trigger": trigger}))
+        if persist:
+            if self.config_version_id is None:
+                await self.ensure_config_version()
+            d = res.to_dict()
+            async with self.sessions() as s:
+                run_row = AnalysisRun(ts=res.ts, timeframe=res.timeframe, trigger=trigger, readings=d["readings"],
+                                      selections=d["selections"], flags=d["flags"], summary=d["summary"],
+                                      strategy_version=self.cfg.version,
+                                      inputs=json.loads(json.dumps(snapshot.dump(x), default=str)),
+                                      config_version_id=self.config_version_id)
+                s.add(run_row)
+                await s.flush()
+                row = DecisionRow(
+                    ts=dec.ts, timeframe=dec.timeframe, trigger=trigger, condition=dec.condition,
+                    direction=dec.direction, classification=dec.classification,
+                    bullish_score=dec.bullish_score, bearish_score=dec.bearish_score,
+                    score_difference=dec.score_difference,
+                    contract_symbol=dec.contract["quote"]["symbol"] if dec.contract else None,
+                    contract_score=dec.contract_score, entry_permitted=dec.entry_permitted,
+                    no_trade_reason=dec.no_trade_reason, detail=json.loads(dec_payload),
+                    analysis_run_id=run_row.id, config_version_id=self.config_version_id,
+                    strategy_version=self.cfg.version)
+                s.add(row)
+                await s.commit()
+            await self.r.publish(DECISION_CHANNEL, json.dumps({**json.loads(dec_payload), "id": row.id}))
+            await self._alerts(dec)
+        return res, dec
+
+    async def _on_candles(self) -> None:
+        pubsub = self.r.pubsub()
+        await pubsub.subscribe(CLOSED_CHANNEL)
+        async for m in pubsub.listen():
+            if m.get("type") != "message":
+                continue
+            try:
+                tfs = json.loads(m["data"]).get("timeframes", [])
+                if self.cfg.timeframes.active in tfs:
+                    await self.evaluate(f"close_{self.cfg.timeframes.active}", persist=True)
+            except Exception as e:  # noqa: BLE001
+                log.exception("analysis on candle close failed")
+                await self.alerts.system_error("analysis on candle close", e)
+
+    async def _refresh(self) -> None:
+        while True:
+            try:
+                await self.evaluate("refresh", persist=False)
+            except Exception:  # noqa: BLE001
+                log.exception("analysis refresh failed")
+            await asyncio.sleep(self.refresh_seconds)
+
+    async def run(self) -> None:
+        await self.ensure_config_version()
+        await asyncio.gather(self._on_candles(), self._refresh(), self._config_watch())

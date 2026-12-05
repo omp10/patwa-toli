@@ -1,0 +1,163 @@
+# PATWA TOLI A+ ULTRA - initial research configuration (SOW 6, 7, 10, 18).
+# All values are configurable and must be calibrated by backtesting / paper trading.
+version: "0.2.0"
+
+weights:            # must total 100 (SOW 6.2)
+  open_interest: 20
+  heavyweights: 15
+  india_vix: 5
+  delta: 10
+  gamma: 10
+  theta: 5
+  vega: 5
+  atm_itm: 10
+  eps: 20
+
+thresholds:         # SOW 6.4
+  a_plus: 85
+  qualified: 75
+  watch: 65
+  min_score_difference: 15
+  min_contract_score: 60
+
+timeframes:
+  active: "10m"
+  compare: ["3m", "5m"]
+  higher: "15m"
+  confirm_on_candle_close: true
+
+decision:           # SOW 6.4
+  enabled:            # admins can switch parameters off; remaining weights rescale to 100
+    open_interest: true
+    heavyweights: true
+    india_vix: true
+    delta: true
+    gamma: true
+    theta: true
+    vega: true
+    atm_itm: true
+    eps: true
+  required: [eps, atm_itm]            # unavailable -> NO TRADE
+  directional: [open_interest, heavyweights, eps]   # can conflict with the trade direction
+  support_min: 0.5                    # reading >= this on our side counts as supporting
+  conflict_min_opposite: 0.5          # reading >= this on the other side counts as conflicting
+  conflict_factor: 0.5                # penalty = weight x (opposite - own) x factor
+  entry_classes: [A_PLUS, QUALIFIED]  # bands allowed to open a paper trade
+
+indicators:         # SOW Parameter 10 (EPS)
+  wma_fast: 3
+  wma_slow: 10
+  ema_trend: 50
+  volume_sma: 20
+  swing_k: 3                  # bars each side to confirm a swing (no repainting)
+  min_body_pct: 0.5
+  max_opposite_wick_pct: 0.3
+  high_rel_volume: 1.5
+  rv_period: 30               # bars for realized volatility
+  # NIFTY index has no volume: VWAP and volume checks use the near-month future.
+  volume_proxy: future
+
+greeks:             # SOW Parameters 04-07
+  source: local               # local | broker (broker falls back to local when missing)
+  risk_free_rate: 0.065       # annual, continuous; review against current T-bill yields
+  max_spread_pct_for_mid: 5   # use mid price for IV when spread is within this %, else LTP
+  iv_policy: otm              # otm: per-strike IV from the out-of-the-money side
+  parity_strikes: 3
+  disagreement_warn_iv_pts: 2.0
+
+contract:
+  delta_ranges:     # absolute delta (SOW Parameter 04)
+    atm_call: [0.45, 0.60]
+    itm_call: [0.60, 0.80]
+    atm_put:  [0.40, 0.60]
+    itm_put:  [0.60, 0.80]
+  max_spread_pct: 1.5
+  min_volume: 10000
+  min_oi: 50000
+  prefer: "ATM"
+  itm_depth: 3                 # ITM alternatives evaluated: 1..3 strikes in the money
+  itm_preference_margin: 5     # ITM replaces a passing ATM only if suitability is this much higher
+  min_depth_lots: 5            # best bid & ask quantity, in lots
+  min_premium: 20
+  max_premium: 600
+  holding_minutes: 30          # expected holding period for theta / gamma evaluation
+  gamma_share: [0.02, 0.25]    # 0.5*gamma*move^2 / premium: below = sluggish, above = excessive
+  theta_to_move: [0.25, 0.75]  # decay over holding / expected directional gain: good .. reject
+  iv_rv: [1.2, 1.8]            # implied / realized vol: fair .. expensive
+  iv_trend_minutes: 30
+  iv_drop_pts: 1.5             # ATM IV falling this much over the window = contraction risk
+  allow_expiry_day: true
+  expiry_day_cutoff: "13:30"   # no new entries in expiring contracts after this time (IST)
+
+analysis:           # SOW 5 (ten parameters)
+  oi:
+    interval_minutes: 15       # compare chain/futures with this long ago
+    atm_band_strikes: 5
+    min_oi_change_pct: 0.5     # ignore OI moves smaller than this % of OI
+    weights: {futures: 0.35, option_flow: 0.40, pcr_change: 0.15, level_shift: 0.10}
+  heavyweights:
+    contribution_scale_pct: 0.25   # weighted move that counts as a full-strength signal
+    max_single_share: 0.5          # one stock above this share of total contribution = concentrated
+    weights: {contribution: 0.35, vwap: 0.25, momentum: 0.20, volume: 0.20}
+  vix:
+    min: 10
+    max: 28
+    abnormal: 35
+    spike_pct: 8                   # VIX % rise within the window
+    spike_window_minutes: 15
+    fall_pct: 6                    # VIX % fall on the day
+  eps:
+    weights: {wma_cross: 0.20, ema: 0.15, vwap: 0.15, volume: 0.10, candle: 0.10, trigger: 0.10, higher_tf: 0.10, structure: 0.10}
+
+risk:               # SOW 10.1
+  capital: 1000000
+  risk_per_trade_pct: 0.5
+  daily_loss_limit_pct: 1.5
+  max_positions: 2
+  consecutive_loss_cooldown: 3
+  averaging_down: false
+  allow_duplicate_entry: false
+  kill_switch: true
+  stop_loss_pct: 25            # premium-based initial stop
+  target_rr: [1.5, 3.0]        # Target 1, Target 2 as multiples of initial risk
+  trailing_activation_rr: 1.0  # start trailing once profit >= 1R
+  trail_distance_r: 1.0        # trailing stop sits this many R below the highest bid
+  t1_exit_pct: 50              # book this % of the position at Target 1
+  breakeven_after_t1: true
+  cooldown_minutes: 60         # pause after `consecutive_loss_cooldown` losses in a row
+  max_lots: 10
+  max_capital_use_pct: 40      # premium outlay across open positions
+  entry_window: ["09:20", "15:00"]
+  square_off_time: "15:15"     # end-of-session exit
+  max_holding_minutes: 90      # time-based exit
+  exit_on_opposite_signal: true
+  exit_on_flags: [vix_abnormal]  # NO_TRADE flags that also close open positions
+  kill_switch_positions: close_all   # close_all | keep_managing (stops/targets stay active)
+
+execution:          # SOW 9.3 - simulation assumptions
+  slippage_ticks: 1            # extra ticks paid beyond the order book
+  latency_ms: 300              # quote used for a fill is read after this delay
+  brokerage_per_order: 20
+  allow_partial_fills: true    # fill only what the visible order book can absorb
+  freeze_qty: 1800             # exchange max qty per order; VERIFY current NSE limit
+  charges:                     # VERIFY against current NSE/SEBI/broker rates
+    stt_sell_pct: 0.1          # on sell-side premium
+    exchange_txn_pct: 0.03503  # NSE options, on premium
+    sebi_fee_pct: 0.0001
+    stamp_duty_buy_pct: 0.003
+    gst_pct: 18                # on brokerage + exchange + SEBI fees
+
+backtest:          # SOW 12
+  warmup_days: 5               # sessions replayed before the start date to warm indicators up
+  timeframes: [3m, 5m, 10m]    # compared side by side; 10m is the primary profile
+  lot_size: 75                 # used when history has no instrument master; VERIFY for older periods
+  max_chain_age_s: 180         # option-chain data older than this at decision time blocks entries
+  conditions:                  # session tagging for "results by market condition" (SOW 12.3), NIFTY %
+    trend_move_pct: 0.6
+    sideways_range_pct: 0.6
+    high_vix: 18
+    low_vix: 12
+    gap_pct: 0.4
+    reversal_pct: 0.5
+    abnormal_range_pct: 2.5
+    abnormal_vix_change_pct: 15

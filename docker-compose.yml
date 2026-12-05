@@ -1,0 +1,139 @@
+name: patwa-toli
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-patwa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-patwa_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-patwa}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-patwa}"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+    volumes: ["./backend:/app"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    volumes: ["./backend:/app"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  marketdata:
+    build: ./backend
+    command: ["python", "-m", "app.workers.marketdata"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app", "mdcache:/tmp/patwa-cache"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  candles:
+    build: ./backend
+    command: ["python", "-m", "app.workers.candles"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  analysis:
+    build: ./backend
+    command: ["python", "-m", "app.workers.analysis"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  trader:
+    build: ./backend
+    command: ["python", "-m", "app.workers.trader"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  notifier:
+    build: ./backend
+    command: ["python", "-m", "app.workers.notifier"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  backtest:
+    build: ./backend
+    command: ["python", "-m", "app.workers.backtest"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-patwa}:${POSTGRES_PASSWORD:-patwa_dev}@db:5432/${POSTGRES_DB:-patwa}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_URL: http://localhost:8000
+    ports: ["3000:3000"]
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+  mdcache:
