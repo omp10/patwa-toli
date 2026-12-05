@@ -8,9 +8,10 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import (Alert, BacktestRun, BacktestTrade, DataQualityEvent, Decision, PaperOrder, PaperTrade,
-                           RiskEvent)
+from app.db.models import (Alert, BacktestRun, BacktestTrade, Candle, DataQualityEvent, Decision, PaperOrder,
+                           PaperTrade, RiskEvent)
 from app.marketdata.clock import IST
+from app.marketdata.store import UNIVERSE_KEY
 from app.performance.metrics import compute
 from app.reports.model import Report, Table
 from app.strategy.store import active_config
@@ -476,10 +477,96 @@ async def health(sessions, r, p):
                   ("Data-quality events", len(dq)), ("Critical data events", sum(e.severity == "critical" for e in dq)),
                   ("System alerts", len(al))])
     rep.tables.append(Table("Services (now)", ["Service", "Last update", "Seconds ago"], live))
+    bc = json.loads(await r.get("validation:broker:last") or "null") if r is not None else None
+    if bc:
+        rep.summary.append(("Last broker check", f"{bc['verdict'].upper()} ({bc['broker']}, {bc['ts'][:16]})"))
+        rep.tables.append(Table("Last broker check", ["Check", "Status", "Detail"],
+                                [[c["name"], c["status"], c["detail"]] for c in bc["checks"]]))
+    else:
+        rep.notes.append("No broker check has been run yet: python -m app.validation.broker_check")
     rep.tables.append(Table("Data-quality events by kind", ["Kind", "Severity", "Count"],
                             [[k, sv, n] for (k, sv), n in Counter((e.kind, e.severity) for e in dq).most_common()]))
     rep.tables.append(Table("System alerts", ["Time", "Level", "Type", "Message"],
                             [[_ist(a.ts), a.level, a.type, a.message] for a in al], "latest 500"))
+    return rep
+
+
+HORIZONS = (5, 15, 30)
+
+
+def follow_through(decs, closes: dict[datetime, float]) -> list[dict]:
+    """NIFTY move in the signalled direction h minutes after each decision. The base is the last 1m close
+    known when the decision was made (the bar that closed before it), so nothing is measured early."""
+    out = []
+    for d in decs:
+        t = _utc(d.ts).replace(second=0, microsecond=0)
+        base_ts = next((t - timedelta(minutes=k) for k in range(1, 4) if t - timedelta(minutes=k) in closes), None)
+        sign = 1 if d.condition == "BULLISH" else -1
+        row = {"d": d, "moves": {}}
+        if base_ts is not None:
+            for h in HORIZONS:
+                c = closes.get(base_ts + timedelta(minutes=h))
+                if c is not None:
+                    row["moves"][h] = (c - closes[base_ts]) * sign
+        out.append(row)
+    return out
+
+
+def _ft_stats(rows) -> list:
+    out = []
+    for h in HORIZONS:
+        m = [r["moves"][h] for r in rows if h in r["moves"]]
+        out += [round(sum(x > 0 for x in m) / len(m) * 100, 1) if m else None,
+                round(sum(m) / len(m), 1) if m else None]
+    return out
+
+
+async def signal_quality(sessions, r, p):
+    d0, d1 = period(p)
+    lo, hi = bounds(d0, d1)
+    decs = await _decisions(sessions, lo, hi, p, Decision.condition.in_(["BULLISH", "BEARISH"]))
+    u = json.loads(await r.get(UNIVERSE_KEY) or "{}") if r is not None else {}
+    sym = (u.get("index") or {}).get("symbol")
+    closes: dict[datetime, float] = {}
+    if sym and decs:
+        async with sessions() as s:
+            for ts, c in (await s.execute(select(Candle.ts, Candle.close).where(
+                    Candle.symbol == sym, Candle.timeframe == "1m", Candle.ts >= lo - timedelta(minutes=5),
+                    Candle.ts <= hi + timedelta(minutes=max(HORIZONS) + 1)))).all():
+                closes[_utc(ts)] = c
+    rows = follow_through(decs, closes)
+    head = ["Group", "Signals"] + [x for h in HORIZONS for x in (f"Right way {h}m %", f"Avg pts {h}m")]
+    groups: dict[str, list] = {}
+    for x in rows:
+        d = x["d"]
+        for g in ("All directional", f"{d.classification} {d.condition.lower()}",
+                  "Entry permitted" if d.entry_permitted else "Not permitted"):
+            groups.setdefault(g, []).append(x)
+    rep = Report("signal_quality", "Signal Follow-through Report", f"{d0} to {d1}", _filters(p))
+    rep.tables.append(Table("Did NIFTY move the signalled way?", head,
+                            [[g, len(v), *_ft_stats(v)] for g, v in groups.items()]))
+    async with sessions() as s:
+        trades = (await s.execute(select(PaperTrade).where(PaperTrade.entry_ts >= lo, PaperTrade.entry_ts <= hi))
+                  ).scalars().all()
+        orders = (await s.execute(select(PaperOrder).where(PaperOrder.ts >= lo, PaperOrder.ts <= hi))).scalars().all()
+    slip = [t.entry_price - t.signal_price for t in trades if t.signal_price]
+    filled = [o for o in orders if o.status in ("FILLED", "PARTIAL")]
+    all_ft = _ft_stats(rows)
+    rep.summary = [("Directional signals", len(decs)), ("Measured (NIFTY data available)", sum(bool(x["moves"]) for x in rows)),
+                   *[(f"Right way after {h}m %", all_ft[2 * i]) for i, h in enumerate(HORIZONS)],
+                   ("Paper entries", len(trades)),
+                   ("Avg entry vs signal ask (Rs)", round(sum(slip) / len(slip), 2) if slip else None),
+                   ("Avg slippage per fill (Rs)", round(sum(o.slippage for o in filled) / len(filled), 2) if filled else None),
+                   ("Partial fills", sum(o.status == "PARTIAL" for o in orders)),
+                   ("Rejected orders", sum(o.status == "REJECTED" for o in orders))]
+    rep.tables.append(Table("Signals", ["Time", "TF", "Condition", "Class", "Entry", *[f"{h}m pts" for h in HORIZONS]],
+                            [[_ist(x["d"].ts), x["d"].timeframe, x["d"].condition, x["d"].classification,
+                              "yes" if x["d"].entry_permitted else "no",
+                              *[_r(x["moves"].get(h), 1) for h in HORIZONS]] for x in rows[-500:]], "latest 500"))
+    if not sym:
+        rep.notes.append("NIFTY symbol unknown: start the market-data worker once.")
+    rep.notes.append("'Right way' only says the index moved in the signal's direction; it ignores option costs, "
+                     "spread and decay. Compare it across setups and weeks, not as a profit forecast.")
     return rep
 
 
@@ -500,6 +587,7 @@ REPORTS: dict[str, tuple[str, str, list[str], Builder]] = {
     "contracts": ("Contract Selection Report", "range", ["timeframe"], contracts),
     "backtest": ("Backtesting Report", "none", ["run_id", "timeframe"], backtest),
     "health": ("System Health Report", "range", [], health),
+    "signal_quality": ("Signal Follow-through Report", "range", ["timeframe", "strategy_version"], signal_quality),
 }
 
 

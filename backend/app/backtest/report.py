@@ -72,6 +72,10 @@ def build(out: Output, capital: float, primary_tf: str, oos_pct: float = 30, wf_
         warn.append(f"Option-chain history covers {cov['with_chain']} of {cov['decision_points']} decision points.")
     if "synthetic" in (data_sources or []):
         warn.append("Uses SYNTHETIC option chains generated from mock prices: tests the machinery, not the strategy.")
+    if any(src.endswith("_history") for src in (data_sources or [])):
+        warn.append("Uses option chains REBUILT from 1-minute option candles: prices are real, but bid/ask is "
+                    "modeled, depth and OI are unknown (liquidity judged on volume) and fills assume the "
+                    "candle close. Treat results as indicative; recorded live chains are more faithful.")
     if cov.get("missing_nifty_minutes"):
         warn.append(f"{cov['missing_nifty_minutes']} NIFTY session minutes had no 1m bar.")
     results["warnings"] = warn

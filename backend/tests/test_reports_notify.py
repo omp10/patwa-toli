@@ -72,7 +72,7 @@ async def test_every_report_builds_and_exports(fresh_db):
     await seed()
     r = fakeredis.aioredis.FakeRedis()
     p = {"date": "2026-12-03", "from": "2026-12-01", "to": "2026-12-05", "week_of": "2026-12-03", "month": "2026-12"}
-    assert len(catalog.REPORTS) == 14
+    assert len(catalog.REPORTS) == 15
     for key in catalog.REPORTS:
         rep = await catalog.build(key, SessionLocal, r, p)
         assert rep.title and rep.to_dict()["tables"] is not None, key
@@ -108,7 +108,7 @@ def test_period_and_filename():
 async def test_reports_api(client):
     await seed()
     h = await login(client)
-    assert len((await client.get("/api/reports", headers=h)).json()) == 14
+    assert len((await client.get("/api/reports", headers=h)).json()) == 15
     j = (await client.get("/api/reports/weekly?week_of=2026-12-03", headers=h)).json()
     assert j["period"] == "2026-11-30 to 2026-12-06" and j["summary"][1]["value"] == 2
     r = await client.get("/api/reports/positions/export?format=csv&from=2026-12-01&to=2026-12-05", headers=h)

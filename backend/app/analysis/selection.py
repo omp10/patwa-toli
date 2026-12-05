@@ -70,9 +70,14 @@ def evaluate(q: ContractQuote, moneyness: str, x: AnalysisInputs, c: Contract, r
     lot = max(q.lot_size, 1)
 
     # liquidity
-    vol, oi = q.volume or 0, q.oi or 0
-    checks["liquidity"] = Check(min(ramp(vol, 0, c.min_volume), ramp(oi, 0, c.min_oi)),
-                                vol >= c.min_volume and oi >= c.min_oi, f"volume {vol:,}, OI {oi:,}")
+    vol = q.volume or 0
+    if q.oi is None:      # OI unknown (chains rebuilt from candles): judge on volume alone, and say so
+        checks["liquidity"] = Check(ramp(vol, 0, c.min_volume), vol >= c.min_volume,
+                                    f"volume {vol:,}, OI unavailable")
+    else:
+        oi = q.oi
+        checks["liquidity"] = Check(min(ramp(vol, 0, c.min_volume), ramp(oi, 0, c.min_oi)),
+                                    vol >= c.min_volume and oi >= c.min_oi, f"volume {vol:,}, OI {oi:,}")
     # spread
     if q.bid and q.ask and q.ask >= q.bid > 0:
         mid = (q.bid + q.ask) / 2
