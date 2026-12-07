@@ -17,6 +17,7 @@ from app.alerts.service import Alerts
 from app.analysis.service import DECISION_CHANNEL
 from app.db.models import AuditLog, PaperOrder, PaperTrade, RiskEvent, TradeEvent
 from app.marketdata.clock import IST
+from app.monitoring.latency import ms_since, record
 from app.marketdata.store import HEALTH_KEY, PINNED_KEY, TICK_KEY, UNIVERSE_KEY
 from app.strategy.config import StrategyConfig
 from app.strategy.store import CHANNEL as CONFIG_CHANNEL, active_config
@@ -24,6 +25,7 @@ from app.trading import position as pm
 from app.trading.fills import Fill, Level, simulate
 from app.trading.risk import OpenPos, RiskState, available_capital, check_entry, daily_limit_breached, \
     daily_loss_limit
+from app.trading.exits import plan_exits
 from app.trading.sizing import size_position
 
 log = logging.getLogger(__name__)
@@ -179,7 +181,8 @@ class TraderService:
             await self.alert("order_rejected", f"Entry rejected: no live quote for {q0['symbol']}")
             return None
         asks = [Level(x["price"], x["qty"]) for x in q.get("depth_asks") or []] or [Level(q["ask"], q.get("ask_qty") or 0)]
-        size = size_position(asks[0].price, lot, verdict.available_capital, r, ex)
+        plan = plan_exits(asks[0].price, r, q0.get("delta"), d.get("nifty_atr"))
+        size = size_position(asks[0].price, lot, verdict.available_capital, r, ex, plan.stop_distance)
         if size.lots < 1:
             fill = Fill("REJECTED", 0, 0, None, 0, None, f"position size 0 ({size.detail})")
             await self._order(None, decision_id, now, q0["symbol"], "BUY", "entry", 0, fill, q, ex.latency_ms)
@@ -202,7 +205,7 @@ class TraderService:
             s.add(trade)
             await s.flush()
             p = pm.open_position(trade.id, q0["symbol"], q0["token"], direction, lot, tick, fill.avg_price,
-                                 fill.filled_qty, now, r)
+                                 fill.filled_qty, now, r, plan)
             trade.initial_stop, trade.stop_loss, trade.target1, trade.target2 = p.stop, p.stop, p.target1, p.target2
             trade.state = p.to_dict()
             for ev, detail in (("SIGNAL", {"decision_id": decision_id, "classification": d["classification"],
@@ -211,7 +214,8 @@ class TraderService:
                                ("SIZED", size.__dict__),
                                ("ENTRY_FILL", {"status": fill.status, "qty": fill.filled_qty, "price": fill.avg_price,
                                                "slippage": fill.slippage, "costs": fill.costs.to_dict()}),
-                               ("STOPS_SET", {"stop": p.stop, "target1": p.target1, "target2": p.target2})):
+                               ("STOPS_SET", {"stop": p.stop, "target1": p.target1, "target2": p.target2,
+                                             "plan": plan.to_dict()})):
                 s.add(TradeEvent(trade_id=trade.id, event=ev, detail=detail))
             s.add(self._order_row(trade.id, decision_id, now, q0["symbol"], "BUY", "entry", size.qty, fill, q,
                                   ex.latency_ms))
@@ -222,6 +226,8 @@ class TraderService:
                                   f"{' (partial)' if fill.status == 'PARTIAL' else ''}", trade_id=trade.id)
         log.info("ENTRY %s x%d @ %.2f stop %.2f T1 %.2f T2 %.2f", q0["symbol"], fill.filled_qty, fill.avg_price,
                  p.stop, p.target1, p.target2)
+        if d.get("candle_close_at"):
+            await record(self.r, "order", ms_since(datetime.fromisoformat(d["candle_close_at"]), self.clock()))
         return trade.id
 
     # ---- exits ---------------------------------------------------------------

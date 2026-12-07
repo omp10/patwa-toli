@@ -59,6 +59,7 @@ class Decision:
     flags: list[str]
     params: list[ParamScore] = field(default_factory=list)
     strategy_version: str = ""
+    nifty_atr: float | None = None   # NIFTY ATR on the decision timeframe (ATR stop)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -179,5 +180,5 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
         conflict_penalty=round(penalty, 2), supporting=supporting, conflicting=conflicting, missing=missing,
         required_confirmations=confirmations, contract=chosen, contract_score=cscore, contract_ok=contract_ok,
         entry_permitted=entry, reasons=reasons, no_trade_reason=no_trade_reason, flags=flags, params=params,
-        strategy_version=cfg.version,
+        strategy_version=cfg.version, nifty_atr=(analysis.get("summary") or {}).get("nifty_atr"),
     )

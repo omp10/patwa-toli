@@ -25,7 +25,7 @@ type Trade = { id: number; timeframe: string; symbol: string; direction: string;
 type Coverage = { date: string; nifty_minutes: number; chain_snapshots: Record<string, number> };
 type Version = { id: number; version: string; ts: string; source: string };
 
-const TFS = ["1m", "3m", "5m", "10m", "15m"];
+const TFS = ["1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h"];
 const STATUS: Record<string, string> = { done: GOOD, failed: BAD, running: WARN, queued: MUTED, cancelling: WARN, cancelled: MUTED };
 // quick overrides (SOW 12.2); anything else goes in the JSON box
 const QUICK: [string, string, number][] = [

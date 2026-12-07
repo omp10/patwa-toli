@@ -10,7 +10,7 @@ from typing import Literal
 from app.indicators.engine import Snapshot
 
 Trend = Literal["BULLISH", "BEARISH", "NEUTRAL", "WARMING_UP"]
-ORDER = ["1m", "3m", "5m", "10m", "15m"]
+ORDER = ["1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h"]
 
 
 @dataclass(frozen=True)

@@ -15,9 +15,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.brokers.base import Bar
-from app.candles.builder import TIMEFRAMES, CandleSet
+from app.candles.builder import TIMEFRAMES, CandleSet, bucket_end
 from app.db.models import Candle, IndicatorSnapshotRow
 from app.indicators.engine import IndicatorEngine, IndicatorParams, Snapshot
+from app.monitoring.latency import ms_since, record
 from app.marketdata.store import TICK_CHANNEL, UNIVERSE_KEY, MarketStore
 from app.mtf.engine import combine, view
 
@@ -25,6 +26,7 @@ log = logging.getLogger(__name__)
 IND_KEY = "ind:{}:{}"
 MTF_KEY = "mtf:nifty"
 CLOSED_CHANNEL = "ind:closed"
+INDEX_KEYS = ("nifty", "future", "vix")
 
 
 @dataclass
@@ -38,10 +40,12 @@ class Tracked:
 class CandleService:
     def __init__(self, redis: Redis, sessions: async_sessionmaker[AsyncSession], params: IndicatorParams,
                  *, active_tf: str = "10m", higher_tf: str = "15m", warmup_days: int = 5,
-                 timeframes: list[str] | None = None):
+                 timeframes: list[str] | None = None, index_warmup_days: int | None = None):
         self.r, self.sessions, self.params = redis, sessions, params
         self.active_tf, self.higher_tf = active_tf, higher_tf
         self.warmup_days = warmup_days
+        # NIFTY, its future and VIX carry the long timeframes the strategy reads, so they replay more history
+        self.index_warmup_days = max(index_warmup_days or warmup_days, warmup_days)
         self.tfs = timeframes or list(TIMEFRAMES)
         self.by_token: dict[str, Tracked] = {}
         self.pending_candles: list[dict] = []
@@ -77,7 +81,8 @@ class CandleService:
         return True
 
     async def warm_up(self, t: Tracked) -> None:
-        since = datetime.now(timezone.utc) - timedelta(days=self.warmup_days)
+        days = self.index_warmup_days if t.key in INDEX_KEYS else self.warmup_days
+        since = datetime.now(timezone.utc) - timedelta(days=days)
         async with self.sessions() as s:
             rows = (await s.execute(select(Candle).where(Candle.symbol == t.symbol, Candle.timeframe == "1m",
                                                          Candle.ts >= since).order_by(Candle.ts))).scalars().all()
@@ -127,9 +132,14 @@ class CandleService:
                           self.params.high_rel_volume) for tf in self.tfs}
         return combine(views, self.active_tf, self.higher_tf)
 
-    async def publish(self, closed: list[tuple[Tracked, str, Snapshot]]) -> None:
+    async def publish(self, closed: list[tuple[Tracked, str, Snapshot]], live: bool = True) -> None:
         if not closed:
             return
+        now = datetime.now(timezone.utc)
+        # when each NIFTY candle really closed (bucket end), so later stages can measure their delay from it
+        # (live closes only: the start-up re-publish of old candles must not look like a delay)
+        closed_at = {tf: bucket_end(snap.ts, TIMEFRAMES[tf]).isoformat() for t, tf, snap in closed
+                     if t.key == "nifty" and live}
         pipe = self.r.pipeline()
         for t, tf, snap in closed:
             pipe.set(IND_KEY.format(t.key, tf), json.dumps(snap.to_dict()))
@@ -137,8 +147,11 @@ class CandleService:
         if nifty_touched:
             state = self.mtf_state().to_dict()
             pipe.set(MTF_KEY, json.dumps(state))
-            pipe.publish(CLOSED_CHANNEL, json.dumps({"timeframes": sorted(nifty_touched), "mtf": state}))
+            pipe.publish(CLOSED_CHANNEL, json.dumps({"timeframes": sorted(nifty_touched), "mtf": state,
+                                                 "closed_at": closed_at}))
         await pipe.execute()
+        if live and (tf := self.active_tf) in closed_at:
+            await record(self.r, "candle", ms_since(datetime.fromisoformat(closed_at[tf]), now))
 
     async def persist(self) -> None:
         candles, snaps = self.pending_candles, self.pending_snaps
@@ -183,5 +196,5 @@ class CandleService:
             log.info("waiting for market-data universe…")
             await asyncio.sleep(3)
         await self.publish([(t, tf, e.last) for t in self.by_token.values()
-                            for tf, e in t.engines.items() if e.last])
+                            for tf, e in t.engines.items() if e.last], live=False)
         await asyncio.gather(self._ticks(), self._housekeeping())

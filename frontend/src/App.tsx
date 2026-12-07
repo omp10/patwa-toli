@@ -10,6 +10,7 @@ import { TradesPage } from "./Trades";
 import { PerformancePage } from "./Performance";
 import { BacktestPage } from "./Backtest";
 import { ConfigPage } from "./Config";
+import { MonitorPage } from "./Monitor";
 import { AccountPage, AuditPage, UsersPage } from "./Users";
 import { ReportsPage } from "./Reports";
 import { NotificationsPanel } from "./Notify";
@@ -149,10 +150,11 @@ const PAGES: Page[] = [
   { id: "backtest", label: "Backtesting", group: "Research", sub: "Replay the strategy over history, minute by minute", icon: "backtest", allow: () => true },
   { id: "reports", label: "Reports", group: "Research", sub: "Reports with PDF, Excel and CSV export", icon: "reports", allow: () => true },
   { id: "alerts", label: "Alerts", group: "System", sub: "Alert history, preferences and Telegram/email delivery", icon: "alerts", allow: () => true },
+  { id: "monitor", label: "Connection & delays", group: "System", sub: "Broker link, reconnects and tick-to-order latency", icon: "monitor", allow: () => true },
   { id: "config", label: "Configuration", group: "System", sub: "Versioned strategy weights, thresholds and risk limits", icon: "config", allow: () => true },
   { id: "users", label: "Users", group: "System", sub: "Accounts, roles and sessions", icon: "users", allow: r => r === "admin" },
   { id: "audit", label: "Audit log", group: "System", sub: "Who changed what, and when", icon: "audit", allow: r => r === "admin" },
-  { id: "account", label: "Account", group: "System", sub: "Password and sessions", icon: "account", allow: () => true },
+  { id: "account", label: "Settings", group: "System", sub: "Appearance, password and sessions", icon: "account", allow: () => true },
 ];
 
 export default function App() {
@@ -289,8 +291,12 @@ function Shell({ me, page, health, error, setToken }: { me: Me; page: string; he
   useEffect(() => { document.title = `${cur.label} · PATWA TOLI`; }, [cur.label]);
   const canOperate = me.role === "admin" || me.role === "operator";
   const groups = [...new Set(allowed.map(p => p.group))];
+  // phones: the sidebar is a drawer, closed again whenever the page changes
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); window.scrollTo(0, 0); }, [current]);
   return (
-    <div className="app">
+    <div className={`app${navOpen ? " nav-open" : ""}`}>
+      <div className="nav-backdrop" onClick={() => setNavOpen(false)} />
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">PT</div>
@@ -317,7 +323,10 @@ function Shell({ me, page, health, error, setToken }: { me: Me; page: string; he
       </aside>
       <div className="main">
         <header className="topbar">
-          <div>
+          <button className="menu-btn btn-ghost" aria-label="Open menu" onClick={() => setNavOpen(true)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <div className="topbar-title">
             <h1 className="page-title">{cur.label}</h1>
             <div className="page-sub">{cur.sub}</div>
           </div>
@@ -340,6 +349,7 @@ function Shell({ me, page, health, error, setToken }: { me: Me; page: string; he
           {current === "backtest" && <BacktestPage canRun={canOperate} isAdmin={me.role === "admin"} />}
           {current === "reports" && <ReportsPage />}
           {current === "alerts" && <><AlertsPage items={alerts.items} canEdit={canOperate} /><NotificationsPanel isAdmin={me.role === "admin"} /></>}
+          {current === "monitor" && <MonitorPage />}
           {current === "config" && <ConfigPage isAdmin={me.role === "admin"} />}
           {current === "users" && <UsersPage meId={me.id} />}
           {current === "audit" && <AuditPage />}

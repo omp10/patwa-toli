@@ -2,7 +2,11 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.candles.builder import TIMEFRAMES
 
 CONFIG_PATH = Path(__file__).with_name("strategy.yaml")
 
@@ -46,6 +50,15 @@ class Timeframes(BaseModel):
     higher: str
     confirm_on_candle_close: bool = True
 
+    @model_validator(mode="after")
+    def known(self):
+        bad = [t for t in (self.active, self.higher, *self.compare) if t not in TIMEFRAMES]
+        if bad:
+            raise ValueError(f"unknown timeframes {bad}; choose from {list(TIMEFRAMES)}")
+        if TIMEFRAMES[self.higher] < TIMEFRAMES[self.active]:
+            raise ValueError("the higher timeframe must not be shorter than the active one")
+        return self
+
 
 class Indicators(BaseModel):
     wma_fast: int = 3
@@ -57,6 +70,7 @@ class Indicators(BaseModel):
     max_opposite_wick_pct: float = 0.3
     high_rel_volume: float = 1.5
     rv_period: int = 30
+    atr_period: int = 14
     volume_proxy: str = "future"
 
     def params(self):
@@ -141,8 +155,13 @@ class Risk(BaseModel):
     averaging_down: bool
     allow_duplicate_entry: bool
     kill_switch: bool
-    stop_loss_pct: float
-    target_rr: list[float]
+    stop_loss_pct: float                                   # used by stop_mode premium_pct, and as the fallback
+    target_rr: list[float]                                 # T1, T2 as multiples of the initial risk
+    stop_mode: Literal["premium_pct", "atr"] = "premium_pct"
+    atr_multiplier: float = Field(1.5, ge=1, le=5)          # stop = |delta| x NIFTY ATR x this
+    target_mode: Literal["rr", "points"] = "rr"
+    target_points: list[float] = [50, 100]                 # NIFTY points for T1, T2 when target_mode is points
+    max_rr: float | None = 2.0                             # no target further than this many R (None = no cap)
     trailing_activation_rr: float
     trail_distance_r: float = 1.0
     t1_exit_pct: float = 50
@@ -156,6 +175,16 @@ class Risk(BaseModel):
     exit_on_opposite_signal: bool = True
     exit_on_flags: list[str] = ["vix_abnormal"]
     kill_switch_positions: str = "close_all"
+
+    @model_validator(mode="after")
+    def exits(self):
+        for name in ("target_rr", "target_points"):
+            v = getattr(self, name)
+            if len(v) != 2 or not (0 < v[0] <= v[1]):
+                raise ValueError(f"{name} needs two positive values, T1 <= T2")
+        if self.max_rr is not None and self.max_rr <= 0:
+            raise ValueError("max_rr must be positive (or null for no cap)")
+        return self
 
 
 class Charges(BaseModel):
@@ -203,6 +232,12 @@ class BacktestConfig(BaseModel):
     lot_size: int = 75                 # used when history has no instrument master; VERIFY per period
     max_chain_age_s: int = 180         # older option-chain data blocks entries (data-quality rule)
     conditions: MarketConditionRules = MarketConditionRules()
+
+    @model_validator(mode="after")
+    def known(self):
+        if bad := [t for t in self.timeframes if t not in TIMEFRAMES]:
+            raise ValueError(f"unknown backtest timeframes {bad}")
+        return self
 
 
 class StrategyConfig(BaseModel):

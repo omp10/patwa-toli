@@ -85,7 +85,7 @@ export function ReportsPage() {
       case "direction": return <label key={k}>Direction <select style={input} value={p.direction ?? ""} onChange={set(k)}>
         <option value="">all</option><option>CALL</option><option>PUT</option></select></label>;
       case "timeframe": return <label key={k}>Timeframe <select style={input} value={p.timeframe ?? ""} onChange={set(k)}>
-        <option value="">all</option>{["1m", "3m", "5m", "10m", "15m"].map(t => <option key={t}>{t}</option>)}</select></label>;
+        <option value="">all</option>{["1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h"].map(t => <option key={t}>{t}</option>)}</select></label>;
       case "strategy_version": return <label key={k}>Strategy version <input style={{ ...input, width: 80 }} value={p.strategy_version ?? ""} onChange={set(k)} placeholder="all" /></label>;
       case "run_id": return <label key={k}>Backtest <select style={input} value={p.run_id ?? ""} onChange={set(k)}>
         <option value="">latest finished</option>{runs.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>;

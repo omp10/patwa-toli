@@ -76,7 +76,7 @@ def test_candleset_emits_every_timeframe():
     for i in range(30):  # 09:15..09:44
         for tf, _ in cs.on_minute_bar(bar(ist(9, 15) + timedelta(minutes=i), 1, 2, 0.5, 1.5)):
             got[tf] = got.get(tf, 0) + 1
-    assert got == {"1m": 30, "3m": 10, "5m": 6, "10m": 3, "15m": 2}
+    assert got == {"1m": 30, "3m": 10, "5m": 6, "10m": 3, "15m": 2, "30m": 1}   # 1h / 4h still open
 
 
 # ---- indicators ---------------------------------------------------------------------

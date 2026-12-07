@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 
 from app.brokers.base import Bar
-from app.indicators.streaming import EMA, SMA, WMA, RealizedVol, SessionVWAP, SwingTracker
+from app.indicators.streaming import ATR, EMA, SMA, WMA, RealizedVol, SessionVWAP, SwingTracker
 from app.marketdata.clock import IST
 
 
@@ -18,7 +18,11 @@ class IndicatorParams:
     max_opposite_wick_pct: float = 0.3  # e.g. upper wick / range for a bullish candle
     high_rel_volume: float = 1.5
     rv_period: int = 30
+    atr_period: int = 14
 
+    def bars_needed(self) -> int:
+        """Bars before every indicator on a timeframe is ready (`Snapshot.ready`)."""
+        return max(self.wma_fast, self.wma_slow, self.ema_trend, self.volume_sma + 1)
 
 @dataclass(frozen=True)
 class Snapshot:
@@ -49,6 +53,7 @@ class Snapshot:
     bos: int                          # +1 close broke swing high, -1 broke swing low, 0 none
     sweep: int                        # +1 swept lows & closed back above (bullish), -1 swept highs (bearish)
     realized_vol: float | None = None  # annualized, decimal (0.12 = 12%)
+    atr: float | None = None           # Wilder ATR in price points (not part of `ready`)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -64,6 +69,7 @@ class IndicatorEngine:
         self.vsma = SMA(p.volume_sma)
         self.vwap = SessionVWAP()
         self.swings = SwingTracker(p.swing_k)
+        self.atr = ATR(p.atr_period)
         self.prev: Bar | None = None
         self.n = 0
         self.last: Snapshot | None = None
@@ -75,6 +81,7 @@ class IndicatorEngine:
         day = b.ts.astimezone(IST).date()
         vwap = self.vwap.update(day, b.high, b.low, b.close, b.volume)
         rv = self.rv.update(day, b.close)
+        atr = self.atr.update(b.high, b.low, b.close)
 
         prev_vol_sma = self.vsma.value          # excludes this bar
         self.vsma.update(b.volume)
@@ -114,6 +121,7 @@ class IndicatorEngine:
             closes_above_prev_high=self.prev is not None and b.close > self.prev.high,
             closes_below_prev_low=self.prev is not None and b.close < self.prev.low,
             swing_high=sh, swing_low=sl, bos=bos, sweep=sweep, realized_vol=rv,
+            atr=round(atr, 4) if atr is not None else None,
         )
         self.prev, self.last = b, snap
         return snap

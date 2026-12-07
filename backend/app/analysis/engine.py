@@ -48,6 +48,7 @@ def run(x: AnalysisInputs, cfg: StrategyConfig) -> AnalysisResult:
                "chain_ts": x.chain_ts.isoformat() if x.chain_ts else None,
                "chain_prev_ts": x.chain_prev_ts.isoformat() if x.chain_prev_ts else None,
                "atm_iv": x.atm_iv, "vix": x.vix, "realized_vol": x.realized_vol,
+               "nifty_atr": (x.nifty or {}).get("atr"),   # active timeframe; used by the ATR stop
                "available": [k for k, r in readings.items() if r.available],
                "unavailable": {k: r.reason for k, r in readings.items() if not r.available},
                "strategy_version": cfg.version}

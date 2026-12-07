@@ -15,7 +15,7 @@ from app.marketdata.clock import IST
 
 MOCK_RATE = 0.065
 
-_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15}
+_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "1h": 60, "4h": 240}
 
 
 def _next_weekday(d: date, weekday: int) -> date:
@@ -147,6 +147,8 @@ class MockAdapter(MarketDataAdapter):
         return []  # mock leaves Greeks to the local calculator (Phase 3)
 
     async def stream(self, insts: list[Instrument]) -> AsyncIterator[Tick]:
+        if not self.conn.connected:
+            self.conn.up()
         while True:
             self._step()
             now = datetime.now(timezone.utc)

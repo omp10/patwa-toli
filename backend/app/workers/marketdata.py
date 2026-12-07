@@ -23,7 +23,7 @@ async def main() -> None:
         make_adapter(s), MarketStore(connect(s.redis_url), SessionLocal),
         DataValidator(stale_after_s=s.stale_after_seconds),
         strikes_each_side=s.strikes_each_side, chain_every_s=s.chain_snapshot_seconds,
-        backfill_days=s.backfill_days,
+        backfill_days=s.backfill_days, index_backfill_days=s.index_backfill_days,
         greeks_params=g.params(), greeks_source=g.source, greeks_warn_iv_pts=g.disagreement_warn_iv_pts,
         **({"market_open": lambda: True} if s.broker == "mock" else {}),
     )

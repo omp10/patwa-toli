@@ -52,6 +52,29 @@ class EMA:
         return self.value
 
 
+class ATR:
+    """Wilder's average true range: the first value is the mean of n true ranges, then
+    atr = (atr x (n - 1) + tr) / n. True range includes the gap from the previous close."""
+
+    def __init__(self, n: int):
+        self.n = n
+        self.prev_close: float | None = None
+        self.seed: list[float] = []
+        self.value: float | None = None
+
+    def update(self, high: float, low: float, close: float) -> float | None:
+        pc = self.prev_close
+        tr = high - low if pc is None else max(high - low, abs(high - pc), abs(low - pc))
+        self.prev_close = close
+        if self.value is None:
+            self.seed.append(tr)
+            if len(self.seed) == self.n:
+                self.value = sum(self.seed) / self.n
+            return self.value
+        self.value = (self.value * (self.n - 1) + tr) / self.n
+        return self.value
+
+
 class SessionVWAP:
     """Resets every trading day. Uses typical price (H+L+C)/3. None while no volume has traded."""
 

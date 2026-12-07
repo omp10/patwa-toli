@@ -12,7 +12,10 @@ from app.trading.risk import OpenPos, RiskState, available_capital, check_entry,
 from app.trading.sizing import size_position
 
 CFG = load_strategy_config()
-R, EX = CFG.risk, CFG.execution
+EX = CFG.execution
+# position-management tests below were written for 1.5R / 3R targets; the shipped default (1R / 2R, capped at 2R)
+# is covered in test_exits.py
+R = CFG.risk.model_copy(update={"target_rr": [1.5, 3.0], "max_rr": None})
 LOT = 75
 T0 = datetime(2026, 12, 3, 10, 30, tzinfo=IST)   # inside the entry window
 

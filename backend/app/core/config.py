@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     chain_snapshot_seconds: int = 30
     stale_after_seconds: int = 15
     backfill_days: int = 5
+    index_backfill_days: int = 40          # NIFTY / future / VIX: enough 1m history to warm up the 1h and 4h EMAs
 
     # Notifications (Phase 9). Empty values switch the channel off.
     telegram_bot_token: SecretStr = SecretStr("")

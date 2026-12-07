@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, IChartApi, ISeriesApi, SeriesMarker, Time, UTCTimestamp } from "lightweight-charts";
 import { api } from "./api";
+import { useChartColors } from "./theme";
 
 type Candle = { ts: string; open: number; high: number; low: number; close: number; volume: number };
 type Snap = { ts: string; wma_fast: number | null; wma_slow: number | null; ema_trend: number | null; vwap: number | null;
@@ -9,10 +10,10 @@ type View = { timeframe: string; trend: string; wma_cross: number; above_ema: bo
   rel_volume: number | null; bullish_candle: boolean; bearish_candle: boolean; bos: number; sweep: number; ts: string | null };
 type MTF = { active: string; higher: string; aligned_direction: string; conflicts: string[]; views: Record<string, View> };
 
-const TFS = ["1m", "3m", "5m", "10m", "15m"];
+const TFS = ["1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h"];
 const IST = 19800; // chart has no timezone support: shift UTC -> IST for display
 const t = (iso: string) => (Date.parse(iso) / 1000 + IST) as UTCTimestamp;
-const color = (s: string) => (s === "BULLISH" ? "#2ec27e" : s === "BEARISH" ? "#f0525f" : s === "NEUTRAL" ? "#f2b33d" : "#7d889b");
+const color = (s: string) => (s === "BULLISH" ? "var(--good)" : s === "BEARISH" ? "var(--bad)" : s === "NEUTRAL" ? "var(--warn)" : "var(--text-muted)");
 const yn = (b: boolean | null) => (b == null ? "–" : b ? "above" : "below");
 const structure = (bos: number, sweep: number) =>
   bos ? (bos > 0 ? "BOS ↑" : "BOS ↓") : sweep ? (sweep > 0 ? "sweep ↑" : "sweep ↓") : "–";
@@ -21,17 +22,21 @@ export function NiftyChart() {
   const [tf, setTf] = useState("10m");
   const box = useRef<HTMLDivElement>(null);
   const refs = useRef<{ chart: IChartApi; c: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[] } | null>(null);
+  const C = useChartColors();
+  const [built, setBuilt] = useState(0);   // bumps when the chart is rebuilt (theme change) so data reloads
 
   useEffect(() => {
-    const chart = createChart(box.current!, { height: 380, layout: { background: { color: "#11161f" }, textColor: "#b4bdcb" },
-      grid: { vertLines: { color: "#1a2130" }, horzLines: { color: "#1a2130" } }, timeScale: { timeVisible: true } });
-    const c = chart.addCandlestickSeries();
-    const lines = ["#6ea4ff", "#f472b6", "#f2b33d"].map(col => chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false }));
+    const chart = createChart(box.current!, { height: 380, layout: { background: { color: C.surface }, textColor: C.text },
+      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } }, timeScale: { timeVisible: true } });
+    const c = chart.addCandlestickSeries({ upColor: C.good, downColor: C.bad, borderUpColor: C.good, borderDownColor: C.bad,
+      wickUpColor: C.good, wickDownColor: C.bad });
+    const lines = [C.accent, C.pink, C.warn].map(col => chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false }));
     refs.current = { chart, c, lines };
+    setBuilt(n => n + 1);
     const ro = new ResizeObserver(() => chart.applyOptions({ width: box.current!.clientWidth }));
     ro.observe(box.current!);
-    return () => { ro.disconnect(); chart.remove(); };
-  }, []);
+    return () => { ro.disconnect(); chart.remove(); refs.current = null; };
+  }, [C]);
 
   useEffect(() => {
     const load = async () => {
@@ -47,7 +52,7 @@ export function NiftyChart() {
       r.c.setMarkers(snaps.filter(s => s.bos || s.sweep).map((s): SeriesMarker<Time> => {
         const up = (s.bos || s.sweep) > 0;
         return {
-          time: t(s.ts), position: up ? "belowBar" : "aboveBar", color: up ? "#2ec27e" : "#f0525f",
+          time: t(s.ts), position: up ? "belowBar" : "aboveBar", color: up ? C.good : C.bad,
           shape: s.bos ? (up ? "arrowUp" : "arrowDown") : "circle", text: structure(s.bos, s.sweep),
         };
       }));
@@ -55,7 +60,7 @@ export function NiftyChart() {
     load();
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
-  }, [tf]);
+  }, [tf, built]);
 
   return (
     <div className="card">
@@ -64,8 +69,8 @@ export function NiftyChart() {
         <button key={x} onClick={() => setTf(x)} style={{ marginLeft: 4, fontWeight: x === tf ? 700 : 400 }}>{x}</button>
       ))}
       <span style={{ fontSize: 11, opacity: 0.6, marginLeft: 12 }}>
-        <span style={{ color: "#6ea4ff" }}>WMA3</span> · <span style={{ color: "#f472b6" }}>WMA10</span> ·{" "}
-        <span style={{ color: "#f2b33d" }}>EMA50</span> · completed candles only, IST
+        <span style={{ color: "var(--accent-2)" }}>WMA3</span> · <span style={{ color: "var(--chart-pink)" }}>WMA10</span> ·{" "}
+        <span style={{ color: "var(--warn)" }}>EMA50</span> · completed candles only, IST
       </span>
       <div ref={box} style={{ marginTop: 8 }} />
     </div>
@@ -85,7 +90,7 @@ export function MtfTable() {
     <div className="card">
       <b>Multi-timeframe</b>{" "}
       <span style={{ color: color(m.aligned_direction) }}>{m.active} + {m.higher}: {m.aligned_direction}</span>
-      {m.conflicts.length > 0 && <span style={{ color: "#f2b33d" }}> · conflicts: {m.conflicts.join(", ")}</span>}
+      {m.conflicts.length > 0 && <span style={{ color: "var(--warn)" }}> · conflicts: {m.conflicts.join(", ")}</span>}
       <table style={{ width: "100%", fontSize: 12, marginTop: 8, textAlign: "center" }}>
         <thead style={{ opacity: 0.6 }}><tr><th>TF</th><th>Trend</th><th>WMA3 vs 10</th><th>EMA50</th><th>VWAP (fut)</th>
           <th>Rel vol (fut)</th><th>Candle</th><th>Structure</th><th>Last close</th></tr></thead>

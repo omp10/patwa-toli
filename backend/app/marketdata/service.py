@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from dataclasses import asdict
 
+from app.monitoring.latency import Rolling, ms_since
 from app.brokers.base import Instrument, MarketDataAdapter, OptionGreeks, Tick
 from app.greeks.chain import GreeksParams, compare, enrich_chain
 from app.marketdata import clock
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 class MarketDataService:
     def __init__(self, adapter: MarketDataAdapter, store: MarketStore, validator: DataValidator, *,
                  strikes_each_side: int = 10, chain_every_s: int = 30, backfill_days: int = 5,
+                 index_backfill_days: int | None = None,
                  market_open: Callable[[], bool] = clock.is_market_open,
                  greeks_params: GreeksParams = GreeksParams(), greeks_source: str = "local",
                  greeks_warn_iv_pts: float = 2.0):
@@ -27,6 +29,7 @@ class MarketDataService:
         self.strikes_each_side = strikes_each_side
         self.chain_every_s = chain_every_s
         self.backfill_days = backfill_days
+        self.index_backfill_days = max(index_backfill_days or backfill_days, backfill_days)
         self.market_open = market_open
         self.greeks_params = greeks_params
         self.greeks_source = greeks_source
@@ -35,6 +38,7 @@ class MarketDataService:
         self.universe: Universe | None = None
         self.spot: float | None = None
         self.last_tick_at: datetime | None = None
+        self.feed_delay = Rolling()
         self.oi_base: dict[str, int] = {}
         self._oi_day: date | None = None
         self._active_issue_keys: set[tuple] = set()
@@ -76,8 +80,11 @@ class MarketDataService:
         u = self.universe
         assert u is not None
         end = datetime.now(timezone.utc)
-        start = end - timedelta(days=self.backfill_days)
-        for inst in [i for i in (u.index, u.future, u.vix) if i] + u.stocks:
+        index_like = [i for i in (u.index, u.future, u.vix) if i]
+        for inst in index_like + u.stocks:
+            # the index, future and VIX get a longer history so the 1h / 4h trend EMAs are warm at the open
+            days = self.index_backfill_days if inst in index_like else self.backfill_days
+            start = end - timedelta(days=days)
             try:
                 bars = await self.adapter.history(inst, "1m", start, end)
             except Exception as e:  # noqa: BLE001 - one bad symbol must not stop the rest
@@ -95,6 +102,8 @@ class MarketDataService:
         if not ok:
             return
         self.last_tick_at = datetime.now(timezone.utc)
+        if self.market_open():   # off-hours snapshots carry old exchange times and are not delays
+            self.feed_delay.add(ms_since(t.ts, self.last_tick_at))
         await self.store.put_tick(t, inst)
         if self.universe and t.token == self.universe.index.token:
             self.spot = t.ltp
@@ -199,6 +208,8 @@ class MarketDataService:
             "spot": self.spot,
             "last_tick_at": self.last_tick_at,
             "heartbeat_at": datetime.now(timezone.utc),
+            "feed_latency_ms": self.feed_delay.summary(),
+            "connection": self.adapter.conn.to_dict(),
         })
         return issues
 

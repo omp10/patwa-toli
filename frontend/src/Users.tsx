@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
 import { BAD, GOOD, MUTED, btn, input, istDT, table, td, th } from "./ui";
+import { type ThemeChoice, setThemeChoice, themeChoice } from "./theme";
 
 type User = { id: string; email: string; role: string; is_active: boolean; created_at: string; last_login_at: string | null };
 type Audit = { id: number; ts: string; email: string | null; action: string; detail: Record<string, unknown> };
@@ -86,7 +87,7 @@ export function AuditPage() {
 export function AccountPage({ email, onToken }: { email: string; onToken: (t: string | null) => void }) {
   const [cur, setCur] = useState(""), [pw, setPw] = useState(""), [pw2, setPw2] = useState("");
   const [msg, setMsg] = useState<[string, string] | null>(null);
-  return <div className="card">
+  return <><Appearance /><div className="card">
     <b>My account</b> · {email}
     {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
     <form style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }} onSubmit={e => {
@@ -103,5 +104,25 @@ export function AccountPage({ email, onToken }: { email: string; onToken: (t: st
     </form>
     <button style={btn} onClick={() => confirm("Sign out on every device, including this one?") &&
       send("/api/auth/logout-all", "POST").then(() => onToken(null))}>Sign out everywhere</button>
+  </div></>;
+}
+
+const THEMES: [ThemeChoice, string, string][] = [
+  ["dark", "Dark", "Trading-terminal dark"], ["light", "Light", "Bright, for daylight and print"],
+  ["system", "System", "Follow this device's setting"],
+];
+
+/** Per-browser theme choice; applies instantly, no save needed. */
+function Appearance() {
+  const [choice, setChoice] = useState<ThemeChoice>(themeChoice);
+  const pick = (c: ThemeChoice) => { setThemeChoice(c); setChoice(c); };
+  return <div className="card">
+    <b>Appearance</b>
+    <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>Saved in this browser; applies straight away.</div>
+    <div className="segmented" role="radiogroup" aria-label="Theme">
+      {THEMES.map(([id, label, hint]) => <button key={id} role="radio" aria-checked={choice === id} title={hint}
+        className={choice === id ? "on" : ""} onClick={() => pick(id)}>
+        <span className={`swatch swatch-${id}`} />{label}</button>)}
+    </div>
   </div>;
 }

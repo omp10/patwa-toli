@@ -17,8 +17,9 @@ QUOTE = "/rest/secure/angelbroking/market/v1/quote/"
 GREEKS = "/rest/secure/angelbroking/marketData/v1/optionGreek"
 
 INTERVALS = {"1m": "ONE_MINUTE", "3m": "THREE_MINUTE", "5m": "FIVE_MINUTE",
-             "10m": "TEN_MINUTE", "15m": "FIFTEEN_MINUTE"}
-MAX_DAYS = {"1m": 30, "3m": 60, "5m": 100, "10m": 100, "15m": 200}  # per-request window limits
+             "10m": "TEN_MINUTE", "15m": "FIFTEEN_MINUTE", "30m": "THIRTY_MINUTE", "1h": "ONE_HOUR"}
+# 4h has no SmartAPI interval: it is always resampled from 1m by the candle builder.
+MAX_DAYS = {"1m": 30, "3m": 60, "5m": 100, "10m": 100, "15m": 200, "30m": 200, "1h": 400}  # per-request window limits
 
 
 def _f(v) -> float | None:
@@ -124,4 +125,5 @@ class AngelOneAdapter(MarketDataAdapter):
     def stream(self, insts: list[Instrument]) -> AsyncIterator[Tick]:
         assert self.s.jwt and self.s.feed_token, "connect() first"
         return ws.stream(jwt=self.s.jwt, api_key=self.s.api_key, client_code=self.s.client_code,
-                         feed_token=self.s.feed_token, insts=insts, relogin=self._relogin)
+                         feed_token=self.s.feed_token, insts=insts, relogin=self._relogin,
+                         stats=self.conn)

@@ -3,6 +3,7 @@ candle of the active timeframe, and refreshes a display copy every 30 seconds.""
 import asyncio
 import json
 import logging
+from datetime import datetime
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,6 +15,7 @@ from app.candles.service import CLOSED_CHANNEL
 from app.alerts.service import Alerts
 from app.db.models import AnalysisRun, Decision as DecisionRow
 from app.decision.engine import Decision, decide
+from app.monitoring.latency import ms_since, record
 from app.strategy.config import StrategyConfig
 from app.strategy.store import CHANNEL as CONFIG_CHANNEL, active_config
 
@@ -82,7 +84,8 @@ class AnalysisService:
         elif cond == "NO_TRADE":
             await a.emit("no_trade", f"NO TRADE: {dec.no_trade_reason or 'conditions not met'}", **info)
 
-    async def evaluate(self, trigger: str, persist: bool) -> tuple[AnalysisResult, Decision]:
+    async def evaluate(self, trigger: str, persist: bool,
+                       candle_close_at: str | None = None) -> tuple[AnalysisResult, Decision]:
         x = await self.loader.load(self.cfg.timeframes.active)
         res = run(x, self.cfg)
         payload = {**res.to_dict(), "trigger": trigger}
@@ -115,7 +118,10 @@ class AnalysisService:
                     strategy_version=self.cfg.version)
                 s.add(row)
                 await s.commit()
-            await self.r.publish(DECISION_CHANNEL, json.dumps({**json.loads(dec_payload), "id": row.id}))
+            await self.r.publish(DECISION_CHANNEL, json.dumps({**json.loads(dec_payload), "id": row.id,
+                                                               "candle_close_at": candle_close_at}))
+            if candle_close_at:
+                await record(self.r, "decision", ms_since(datetime.fromisoformat(candle_close_at)))
             await self._alerts(dec)
         return res, dec
 
@@ -126,9 +132,11 @@ class AnalysisService:
             if m.get("type") != "message":
                 continue
             try:
-                tfs = json.loads(m["data"]).get("timeframes", [])
-                if self.cfg.timeframes.active in tfs:
-                    await self.evaluate(f"close_{self.cfg.timeframes.active}", persist=True)
+                msg = json.loads(m["data"])
+                active = self.cfg.timeframes.active
+                if active in msg.get("timeframes", []):
+                    await self.evaluate(f"close_{active}", persist=True,
+                                        candle_close_at=(msg.get("closed_at") or {}).get(active))
             except Exception as e:  # noqa: BLE001
                 log.exception("analysis on candle close failed")
                 await self.alerts.system_error("analysis on candle close", e)

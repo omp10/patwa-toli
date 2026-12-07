@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import { api } from "./api";
+import { useChartColors } from "./theme";
 import { BAD, Pnl, Stat, btn, inr, input, num, table, td, th } from "./ui";
 
 type Group = { trades: number; wins: number; net: number; win_rate: number | null };
@@ -12,14 +13,13 @@ type Perf = {
 };
 type Filters = Record<string, string[]>;
 const IST = 19800;
-// lightweight-charts draws on canvas and cannot read CSS variables: hex copies of the theme tokens.
-const HEX = { surface: "#11161f", grid: "#171d29", text: "#b4bdcb", accent: "#6ea4ff", good: "#2ec27e", bad: "#f0525f" };
 const LABEL: Record<string, string> = { direction: "CALL/PUT", classification: "Setup", timeframe: "Timeframe",
   condition: "Market condition", strategy_version: "Strategy version", exit_reason: "Exit type", expiry: "Expiry type" };
 
 /** One single-series chart (never two y-axes); hover shows the exact value. */
 export function SeriesChart({ points, kind, label, height = 220 }: { points: { time: number; value: number; color?: string }[];
   kind: "line" | "area" | "bars"; label: string; height?: number }) {
+  const HEX = useChartColors();   // canvas charts need concrete colours, not CSS variables
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<string>("");
   useEffect(() => {
@@ -29,7 +29,7 @@ export function SeriesChart({ points, kind, label, height = 220 }: { points: { t
       rightPriceScale: { borderVisible: false }, handleScroll: false, handleScale: false });
     const data = points.map(p => ({ ...p, time: p.time as UTCTimestamp }));
     const s = kind === "bars" ? chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false })
-      : kind === "area" ? chart.addAreaSeries({ lineColor: HEX.bad, topColor: "#f0525f00", bottomColor: "#f0525f55", lineWidth: 2,
+      : kind === "area" ? chart.addAreaSeries({ lineColor: HEX.bad, topColor: `${HEX.bad}00`, bottomColor: `${HEX.bad}55`, lineWidth: 2,
         priceLineVisible: false })
       : chart.addLineSeries({ color: HEX.accent, lineWidth: 2, priceLineVisible: false });
     s.setData(data);
@@ -41,7 +41,7 @@ export function SeriesChart({ points, kind, label, height = 220 }: { points: { t
           minute: kind === "bars" ? undefined : "2-digit" })}: ${inr(v.value)}` : "");
     });
     return () => chart.remove();
-  }, [points, kind, height]);
+  }, [points, kind, height, HEX]);
   return <div className="card" style={{ flex: 1, minWidth: 340 }}>
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>
       <b>{label}</b><span style={{ opacity: 0.8 }}>{hover}</span></div>
@@ -62,6 +62,7 @@ export function Breakdown({ title, g }: { title: string; g: Record<string, Group
 
 /** SOW 11.8 performance dashboard with the 11.9 filters. */
 export function PerformancePage() {
+  const HEX = useChartColors();
   const [f, setF] = useState<Record<string, string>>({});
   const [opts, setOpts] = useState<Filters>({});
   const [p, setP] = useState<Perf | null>(null);

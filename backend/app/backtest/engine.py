@@ -17,7 +17,7 @@ from app.analysis.inputs import AnalysisInputs, ContractQuote, StockInput
 from app.backtest.broker import SimBook, SimTrade
 from app.backtest.conditions import classify
 from app.backtest.history import MIN, ChainRow, History, session_minutes
-from app.candles.builder import TIMEFRAMES, CandleSet
+from app.candles.builder import TIMEFRAMES, CandleSet, warmup_sessions
 from app.decision.engine import decide
 from app.indicators.engine import IndicatorEngine
 from app.marketdata.clock import IST
@@ -58,6 +58,14 @@ def _atm_iv(rows: dict[tuple[float, str], ChainRow], spot: float) -> float | Non
     k = min({s for s, _ in rows}, key=lambda s: abs(s - spot))
     ivs = [r.iv for side in ("CE", "PE") if (r := rows.get((k, side))) and r.iv]
     return sum(ivs) / len(ivs) if ivs else None
+
+
+def needed_warmup(cfg: StrategyConfig, timeframes: list[str]) -> int:
+    """Sessions to replay before the start: the configured minimum, raised so the trend EMA is ready on
+    every tested timeframe and on the higher one (a 4h EMA50 needs 25 sessions)."""
+    need = cfg.indicators.params().bars_needed()
+    tfs = {*timeframes, cfg.timeframes.higher}
+    return max([cfg.backtest.warmup_days, *(warmup_sessions(tf, need) for tf in tfs if tf in TIMEFRAMES)])
 
 
 class Replay:
@@ -202,7 +210,7 @@ class Replay:
     # ---- main loop -----------------------------------------------------------
     def run(self, start: date, end: date) -> Output:
         quote = self._quote_fn()
-        warm = self.h.warmup_sessions(start, self.cfg.backtest.warmup_days)
+        warm = self.h.warmup_sessions(start, needed_warmup(self.cfg, self.tfs))
         days = self.h.sessions_in(start, end)
         for d in warm:
             self._pick_future(d)

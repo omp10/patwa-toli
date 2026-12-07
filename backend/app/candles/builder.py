@@ -1,4 +1,4 @@
-"""Tick -> 1m candles -> 3/5/10/15m candles, aligned to the NSE session (09:15 IST).
+"""Tick -> 1m candles -> 3/5/10/15/30m, 1h and 4h candles, aligned to the NSE session (09:15 IST).
 
 Only COMPLETED candles are emitted (SOW 5 P10, 7): a bar is closed when a tick from a
 later minute arrives, or when the clock passes its end plus a grace period. Ticks for an
@@ -12,7 +12,22 @@ from app.marketdata.clock import IST
 
 SESSION_OPEN_MIN = 9 * 60 + 15
 SESSION_CLOSE_MIN = 15 * 60 + 30
-TIMEFRAMES = {"1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15}
+TIMEFRAMES = {"1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "1h": 60, "4h": 240}
+SESSION_MINUTES = SESSION_CLOSE_MIN - SESSION_OPEN_MIN  # 375
+
+
+def bars_per_session(tf: str) -> int:
+    return -(-SESSION_MINUTES // TIMEFRAMES[tf])  # the last bucket of the day may be short (e.g. 15:15-15:30)
+
+
+def warmup_sessions(tf: str, bars_needed: int) -> int:
+    """Trading sessions of history that give `bars_needed` completed bars on `tf`."""
+    return -(-bars_needed // bars_per_session(tf))
+
+
+def warmup_days(tf: str, bars_needed: int, minimum: int = 1) -> int:
+    """Calendar days of 1m history that give `bars_needed` bars on `tf` (5 sessions a week, plus slack for holidays)."""
+    return max(minimum, warmup_sessions(tf, bars_needed) * 7 // 5 + 3)
 
 
 def bucket_start(ts: datetime, minutes: int) -> datetime | None:

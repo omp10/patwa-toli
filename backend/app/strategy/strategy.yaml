@@ -1,6 +1,6 @@
 # PATWA TOLI A+ ULTRA - initial research configuration (SOW 6, 7, 10, 18).
 # All values are configurable and must be calibrated by backtesting / paper trading.
-version: "0.2.0"
+version: "0.3.0"
 
 weights:            # must total 100 (SOW 6.2)
   open_interest: 20
@@ -54,6 +54,7 @@ indicators:         # SOW Parameter 10 (EPS)
   max_opposite_wick_pct: 0.3
   high_rel_volume: 1.5
   rv_period: 30               # bars for realized volatility
+  atr_period: 14              # Wilder ATR, used by the ATR stop (risk.stop_mode: atr)
   # NIFTY index has no volume: VWAP and volume checks use the near-month future.
   volume_proxy: future
 
@@ -118,8 +119,13 @@ risk:               # SOW 10.1
   averaging_down: false
   allow_duplicate_entry: false
   kill_switch: true
-  stop_loss_pct: 25            # premium-based initial stop
-  target_rr: [1.5, 3.0]        # Target 1, Target 2 as multiples of initial risk
+  stop_mode: premium_pct       # premium_pct: stop_loss_pct of the premium | atr: |delta| x NIFTY ATR x atr_multiplier
+  stop_loss_pct: 25            # premium-based initial stop (also the fallback when ATR or delta is missing)
+  atr_multiplier: 1.5          # 1-5; ATR is NIFTY's on the active timeframe
+  target_mode: rr              # rr: target_rr x initial risk | points: |delta| x target_points NIFTY points
+  target_rr: [1.0, 2.0]        # Target 1, Target 2 as multiples of initial risk (2:1 reward-to-risk at T2)
+  target_points: [50, 100]     # NIFTY points for T1, T2 when target_mode is points
+  max_rr: 2.0                  # no target further than this many R; null = no cap
   trailing_activation_rr: 1.0  # start trailing once profit >= 1R
   trail_distance_r: 1.0        # trailing stop sits this many R below the highest bid
   t1_exit_pct: 50              # book this % of the position at Target 1
@@ -149,7 +155,7 @@ execution:          # SOW 9.3 - simulation assumptions
 
 backtest:          # SOW 12
   warmup_days: 5               # sessions replayed before the start date to warm indicators up
-  timeframes: [3m, 5m, 10m]    # compared side by side; 10m is the primary profile
+  timeframes: [3m, 5m, 10m]    # compared side by side; 10m is the primary profile (also 15m, 30m, 1h, 4h)
   lot_size: 75                 # used when history has no instrument master; VERIFY for older periods
   max_chain_age_s: 180         # option-chain data older than this at decision time blocks entries
   conditions:                  # session tagging for "results by market condition" (SOW 12.3), NIFTY %

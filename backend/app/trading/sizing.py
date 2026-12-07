@@ -15,8 +15,10 @@ class Size:
     detail: str
 
 
-def size_position(premium: float, lot: int, available_capital: float, r: Risk, ex: Execution) -> Size:
-    stop = premium * (1 - r.stop_loss_pct / 100)
+def size_position(premium: float, lot: int, available_capital: float, r: Risk, ex: Execution,
+                  stop_distance: float | None = None) -> Size:
+    """`stop_distance` comes from the exit plan (ATR or premium %); without it the premium-% stop is used."""
+    stop = premium - stop_distance if stop_distance is not None else premium * (1 - r.stop_loss_pct / 100)
     # round-trip costs per lot, estimated at entry and at the stop
     costs = order_costs("BUY", premium, lot, ex).total + order_costs("SELL", stop, lot, ex).total
     risk_per_lot = (premium - stop) * lot + costs

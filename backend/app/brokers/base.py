@@ -11,7 +11,7 @@ from datetime import date, datetime
 from typing import Literal
 
 Kind = Literal["INDEX", "FUT", "CE", "PE", "EQ"]
-Interval = Literal["1m", "3m", "5m", "10m", "15m"]
+Interval = Literal["1m", "3m", "5m", "10m", "15m", "30m", "1h", "4h"]
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,14 @@ class OptionGreeks:
 
 class MarketDataAdapter(ABC):
     name: str
+
+    @property
+    def conn(self) -> "ConnectionStats":
+        """Live-stream connection state (connects, drops, last error) for the delay monitor."""
+        if "_conn" not in self.__dict__:
+            from app.monitoring.latency import ConnectionStats
+            self.__dict__["_conn"] = ConnectionStats()
+        return self.__dict__["_conn"]
 
     @abstractmethod
     async def connect(self) -> None: ...

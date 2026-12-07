@@ -12,6 +12,7 @@ from app.analysis.types import band, ramp
 from app.greeks.model import expected_move
 from app.marketdata.clock import IST
 from app.strategy.config import Contract, Risk
+from app.trading.exits import plan_exits
 
 # weights of the Contract Suitability Score (sum 100)
 CHECK_WEIGHTS = {"liquidity": 15, "spread": 15, "depth": 10, "delta": 15, "gamma": 10,
@@ -141,7 +142,8 @@ def evaluate(q: ContractQuote, moneyness: str, x: AnalysisInputs, c: Contract, r
     budget = risk.capital * risk.risk_per_trade_pct / 100
     lots_ok = 0
     if prem:
-        risk_per_lot = prem * lot * risk.stop_loss_pct / 100
+        # same stop rule the trader will use (ATR or premium %), so the lot check matches the real sizing
+        risk_per_lot = plan_exits(prem, risk, q.delta, (getattr(x, "nifty", None) or {}).get("atr")).stop_distance * lot
         lots_ok = int(budget // risk_per_lot) if risk_per_lot > 0 else 0
         in_range = c.min_premium <= prem <= c.max_premium
         checks["premium"] = Check(1.0 if (lots_ok >= 1 and in_range) else 0.0, lots_ok >= 1 and in_range,

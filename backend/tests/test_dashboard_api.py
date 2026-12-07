@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import fakeredis.aioredis
 import pytest
+import yaml
 from httpx import ASGITransport, AsyncClient
 
 from app.alerts.service import Alerts
@@ -67,6 +68,39 @@ async def test_config_edit_versions_audit_and_rollback(client):
     assert len(audit) == 2 and audit[0]["email"] == "admin@test.local"
 
 
+
+async def test_config_file_export_and_upload(client):
+    h = await login(client)
+    exp = await client.get("/api/config/strategy/export", headers=h)
+    assert exp.status_code == 200 and "attachment" in exp.headers["content-disposition"]
+    whole = yaml.safe_load(exp.text)
+    assert whole["risk"]["target_rr"] == [1.0, 2.0]
+
+    # the exported file, edited, round-trips: nothing is saved by parsing
+    whole["risk"]["max_lots"] = 4
+    r = await client.post("/api/config/strategy/parse", headers=h, json={"text": yaml.safe_dump(whole)})
+    assert r.status_code == 200, r.text
+    assert r.json()["changes"] == [{"path": "risk.max_lots", "old": 10, "new": 4}] and r.json()["warnings"] == []
+    _, active = await active_config(SessionLocal)
+    assert active.risk.max_lots == 10
+
+    # a partial file changes only what it names; JSON works too; unknown settings are reported
+    part = '{"risk": {"stop_mode": "atr", "atr_multiplier": 2.5, "colour": "red"}, "foo": 1}'
+    r = await client.post("/api/config/strategy/parse", headers=h, json={"text": part, "filename": "p.json"})
+    body = r.json()
+    assert {c["path"] for c in body["changes"]} == {"risk.stop_mode", "risk.atr_multiplier"}
+    assert body["config"]["weights"]["eps"] == 20
+    assert sorted(body["warnings"]) == ["unknown setting ignored: foo", "unknown setting ignored: risk.colour"]
+    # and the loaded config saves through the normal audited path
+    saved = await client.put("/api/config/strategy", headers=h, json={"config": body["config"], "note": "from file"})
+    assert saved.status_code == 200 and saved.json()["version"] != body["config"]["version"]
+
+    for bad, why in (("risk: {atr_multiplier: 9}", "less than or equal to 5"), ("risk: [1, 2", "not valid YAML"),
+                     ("- just a list", "configuration mapping"), ("timeframes: {active: 2h}", "unknown timeframes")):
+        r = await client.post("/api/config/strategy/parse", headers=h, json={"text": bad})
+        assert r.status_code == 400 and why in r.text, (bad, r.text)
+
+
 async def _drain(sub):
     for _ in range(5):
         m = await sub.get_message(timeout=0.2)
@@ -80,6 +114,8 @@ async def test_viewer_cannot_edit_or_manage(client):
                                                           "role": "viewer"})
     assert r.status_code == 201
     vh = await login(client, "v@test.local", "viewer-pass-1")
+    assert (await client.post("/api/config/strategy/parse", headers=vh, json={"text": "risk: {}"})).status_code == 403
+    assert (await client.get("/api/config/strategy/export", headers=vh)).status_code == 200
     cfg = (await client.get("/api/config/strategy", headers=vh)).json()
     assert (await client.put("/api/config/strategy", headers=vh, json={"config": cfg, "note": "x"})).status_code == 403
     assert (await client.get("/api/users", headers=vh)).status_code == 403

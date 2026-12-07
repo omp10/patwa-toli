@@ -5,6 +5,7 @@ from datetime import datetime, time, timedelta
 
 from app.marketdata.clock import IST
 from app.strategy.config import Risk
+from app.trading.exits import ExitPlan, plan_exits
 
 
 @dataclass
@@ -51,11 +52,13 @@ def _tick_round(x: float, tick: float) -> float:
 
 
 def open_position(trade_id: str, symbol: str, token: str, direction: str, lot: int, tick: float,
-                  fill_price: float, qty: int, ts: datetime, r: Risk) -> Position:
-    stop = _tick_round(fill_price * (1 - r.stop_loss_pct / 100), tick)
-    risk = fill_price - stop
-    t1 = _tick_round(fill_price + risk * r.target_rr[0], tick)
-    t2 = _tick_round(fill_price + risk * r.target_rr[1], tick)
+                  fill_price: float, qty: int, ts: datetime, r: Risk, plan: ExitPlan | None = None) -> Position:
+    """Levels come from the exit plan (built from the fill price); see app.trading.exits."""
+    plan = plan or plan_exits(fill_price, r)
+    s, a, b = plan.levels(fill_price)
+    stop = max(_tick_round(s, tick), tick)
+    t1 = max(_tick_round(a, tick), _tick_round(fill_price + tick, tick))
+    t2 = max(_tick_round(b, tick), t1)
     return Position(trade_id, symbol, token, direction, lot, tick, fill_price, ts, qty, qty, stop, stop, t1, t2,
                     fill_price)
 

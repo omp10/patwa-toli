@@ -9,7 +9,7 @@ from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.backtest.engine import Replay, Symbols
+from app.backtest.engine import Replay, Symbols, needed_warmup
 from app.backtest.history import History, utc
 from app.backtest.report import build
 from app.db.models import BacktestRun, BacktestTrade, Candle, ConfigVersion, PaperTrade
@@ -95,7 +95,7 @@ async def run_job(run_id: str, r: Redis, sessions: async_sessionmaker[AsyncSessi
         sym = await resolve_symbols(r, sessions)
         h = await History.load(sessions, [sym.nifty, *( [sym.vix] if sym.vix else []), *sym.futures,
                                           *(v[0] for v in sym.stocks.values())],
-                               start, end, cfg.backtest.warmup_days, p.get("allow_synthetic", True))
+                               start, end, needed_warmup(cfg, tfs), p.get("allow_synthetic", True))
         if not h.sessions_in(start, end):
             raise ValueError("no NIFTY 1m history in this date range")
         out = await asyncio.to_thread(Replay(h, cfg, sym, tfs, on_progress).run, start, end)

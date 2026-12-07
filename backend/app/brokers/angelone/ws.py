@@ -76,7 +76,7 @@ def subscribe_message(insts: list[Instrument], mode: int, action: int = 1) -> st
 
 async def stream(*, jwt: str, api_key: str, client_code: str, feed_token: str,
                  insts: list[Instrument], mode: int = MODE_SNAP,
-                 relogin=None, max_backoff: float = 30.0) -> AsyncIterator[Tick]:
+                 relogin=None, max_backoff: float = 30.0, stats=None) -> AsyncIterator[Tick]:
     """Yields ticks forever; reconnects with exponential backoff and sends heartbeats."""
     backoff = 1.0
     while True:
@@ -87,6 +87,8 @@ async def stream(*, jwt: str, api_key: str, client_code: str, feed_token: str,
                                           max_size=2**20) as ws:
                 await ws.send(subscribe_message(insts, mode))
                 log.info("angelone ws: subscribed %d tokens (mode %d)", len(insts), mode)
+                if stats:
+                    stats.up()
                 backoff = 1.0
                 hb = asyncio.create_task(_heartbeat(ws))
                 try:
@@ -101,6 +103,8 @@ async def stream(*, jwt: str, api_key: str, client_code: str, feed_token: str,
             raise
         except Exception as e:  # noqa: BLE001 - any failure means reconnect
             log.warning("angelone ws disconnected: %s; retry in %.0fs", e, backoff)
+            if stats:
+                stats.down(f"{type(e).__name__}: {e}")
             if relogin and ("401" in str(e) or "403" in str(e)):
                 jwt, feed_token = await relogin()
         await asyncio.sleep(backoff)

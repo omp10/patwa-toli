@@ -14,6 +14,7 @@ from app.strategy.config import StrategyConfig
 from app.trading import position as pm
 from app.trading.fills import Level, simulate
 from app.trading.risk import OpenPos, RiskState, check_entry, daily_limit_breached, daily_loss_limit
+from app.trading.exits import plan_exits
 from app.trading.sizing import size_position
 
 
@@ -136,7 +137,9 @@ class SimBook:
             if q is None or not q.ask:
                 self._reject("no ask quote")
                 continue
-            size = size_position(q.ask, self.lot, p.available, r, ex)
+            plan = plan_exits(q.ask, r, (p.decision.get("contract") or {}).get("quote", {}).get("delta"),
+                              p.decision.get("nifty_atr"))
+            size = size_position(q.ask, self.lot, p.available, r, ex, plan.stop_distance)
             if size.lots < 1:
                 self.blocked["sizing"] = self.blocked.get("sizing", 0) + 1
                 continue
@@ -145,7 +148,7 @@ class SimBook:
                 self._reject(fill.reason or "rejected")
                 continue
             pos = pm.open_position(str(len(self.trades) + 1), p.symbol, p.token, p.decision["direction"], self.lot,
-                                   0.05, fill.avg_price, fill.filled_qty, ts, r)
+                                   0.05, fill.avg_price, fill.filled_qty, ts, r, plan)
             t = SimTrade(len(self.trades) + 1, self.tf, p.symbol, p.token, p.decision["direction"], p.expiry,
                          p.strike, p.side, self.lot, pos, ts, fill.avg_price, fill.filled_qty, pos.stop,
                          {k: p.decision.get(k) for k in ("ts", "classification", "condition", "bullish_score",

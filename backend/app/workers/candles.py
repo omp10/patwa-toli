@@ -2,7 +2,7 @@
 import asyncio
 import logging
 
-
+from app.candles.builder import TIMEFRAMES, warmup_days
 from app.candles.service import CandleService
 from app.core.config import get_settings
 from app.core.redis import connect
@@ -16,9 +16,12 @@ async def main() -> None:
     s = get_settings()
     await init_db()
     _, cfg = await active_config(SessionLocal)
-    svc = CandleService(connect(s.redis_url), SessionLocal, cfg.indicators.params(),
+    params = cfg.indicators.params()
+    # replay enough 1m history for the longest timeframe, but never more than the market-data worker stored
+    need = max(warmup_days(tf, params.bars_needed()) for tf in TIMEFRAMES)
+    svc = CandleService(connect(s.redis_url), SessionLocal, params,
                         active_tf=cfg.timeframes.active, higher_tf=cfg.timeframes.higher,
-                        warmup_days=s.backfill_days)
+                        warmup_days=s.backfill_days, index_warmup_days=min(need, s.index_backfill_days))
     await svc.run()
 
 
