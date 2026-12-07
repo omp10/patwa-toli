@@ -1,0 +1,69 @@
+# Low-memory overlay for a shared server whose nginx already owns ports 80/443.
+#   docker compose -f docker-compose.prod.yml -f docker-compose.server.yml up -d --build
+# Differences from plain production:
+# - every process runs a single worker (one uvicorn worker), with a memory cap;
+# - Postgres and Redis are tuned small;
+# - the web container serves plain HTTP on 127.0.0.1:8090 only, and the host nginx terminates
+#   HTTPS and proxies to it (set DOMAIN=:80 in .env).
+# Total cap is about 1.9 GB; the expected steady use is about 1.0-1.3 GB.
+
+x-small: &small
+  environment:
+    MALLOC_ARENA_MAX: "2"            # glibc: fewer per-thread heaps, much lower RSS for Python
+  mem_limit: 192m
+
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - max_worker_processes=4
+      - -c
+      - max_parallel_workers=1
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - timescaledb.max_background_workers=2
+      - -c
+      - shared_preload_libraries=timescaledb
+    shm_size: 128m
+    mem_limit: 448m
+
+  redis:
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
+              "--maxmemory", "96mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    mem_limit: 128m
+
+  migrate:
+    mem_limit: 256m
+
+  backend:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      MALLOC_ARENA_MAX: "2"
+    mem_limit: 256m
+
+  marketdata: { <<: *small, mem_limit: 256m }
+  candles: *small
+  analysis: { <<: *small, mem_limit: 256m }
+  trader: *small
+  notifier: { <<: *small, mem_limit: 160m }
+  backtest: { <<: *small, mem_limit: 320m }
+
+  web:
+    ports: !override ["127.0.0.1:8090:80"]
+    mem_limit: 128m
+
+  backup:
+    mem_limit: 128m
