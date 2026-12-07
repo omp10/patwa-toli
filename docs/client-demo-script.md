@@ -94,7 +94,7 @@ plain lines are what to say.
 *Point at the BUY CALL / BUY PUT cards with their checklists.*
 
 > "When it's bullish or bearish, it still has to choose *which* option, and that matters as much
-> as direction. Every candidate strike goes through ten checks:
+> as direction. Every candidate strike goes through nine checks:
 > - **liquidity, spread and depth**: can we get in and out at a fair price;
 > - **delta, gamma, theta and vega**: will the option actually move with NIFTY, and is time decay
 >   or inflated volatility working against us;
@@ -281,7 +281,7 @@ Telegram and email notifications.*
 | What stops a really bad day? | The daily loss limit turns on the kill switch automatically; losing streaks trigger a cooldown; open positions are capped. |
 | Can we change the strategy? | Yes, in Configuration. Every change is versioned and audited, and should be backtested first. |
 | Why didn't it trade today? | Look at the Decision panel and the NO-TRADE Analysis report. Usually the scores were too close, or a risk or liquidity check failed. |
-| Why did it pick this strike? | The contract checklist shows the ten checks and their scores for each candidate. |
+| Why did it pick this strike? | The contract checklist shows the nine checks and their scores for each candidate. |
 | Are the results real? | Paper results on real data, after all costs. Backtests marked "synthetic" only prove the machinery works. |
 | Where does the data come from? | Angel One SmartAPI: live quotes, option chain and history. |
 | Who can see what? | Admin, operator and viewer roles; every action is in the audit log. |
