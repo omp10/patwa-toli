@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
 import { Breakdown, SeriesChart } from "./Performance";
-import { BAD, GOOD, MUTED, Pnl, Stat, WARN, btn, card, inr, input, istDT, num, table, td, th } from "./ui";
+import { BAD, GOOD, MUTED, Pnl, Stat, WARN, btn, inr, input, istDT, num, table, td, th } from "./ui";
 
 type Brief = { trades: number; win_rate: number | null; net_pnl: number; gross_pnl: number; total_costs: number;
   profit_factor: number | null; expectancy: number | null; avg_r: number | null; max_drawdown: number;
@@ -78,7 +78,7 @@ function NewRun({ onCreated }: { onCreated: () => void }) {
     send("/api/backtests", "POST", { ...f, timeframes: tfs, overrides,
       strategy_version_id: ver ? Number(ver) : null }).then(() => { setErr(""); onCreated(); }).catch(e => setErr(String(e)));
   };
-  return <div style={card}>
+  return <div className="card">
     <b>New backtest</b>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "10px 0", fontSize: 13 }}>
       <input style={{ ...input, width: 180 }} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
@@ -107,7 +107,7 @@ function NewRun({ onCreated }: { onCreated: () => void }) {
       placeholder='Advanced overrides as JSON, e.g. {"weights": {"open_interest": 25, "eps": 15}, "contract": {"max_premium": 400}}'
       value={json} onChange={e => setJson(e.target.value)} />
     <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
-      <button style={{ ...btn, background: "#1d4ed8" }} disabled={!tfs.length} onClick={submit}>Run backtest</button>
+      <button style={{ ...btn, background: "var(--accent)" }} disabled={!tfs.length} onClick={submit}>Run backtest</button>
       {err && <span style={{ color: BAD }}>{err}</span>}
     </div>
     <details style={{ marginTop: 10, fontSize: 12 }}><summary style={{ cursor: "pointer", opacity: 0.8 }}>
@@ -126,9 +126,9 @@ function RunDetail({ id }: { id: string }) {
   useEffect(() => { api<Run & { results: Results | null }>(`/api/backtests/${id}`).then(x => {
     setR(x); setTf(x.results?.primary_timeframe ?? x.params.timeframes[0]); }).catch(() => {}); }, [id]);
   useEffect(() => { if (tf) api<Trade[]>(`/api/backtests/${id}/trades?timeframe=${tf}`).then(setTrades).catch(() => {}); }, [id, tf]);
-  if (!r) return <div style={card}>Loading…</div>;
+  if (!r) return <div className="card">Loading…</div>;
   const res = r.results;
-  if (!res) return <div style={card}>{r.status === "failed" ? <span style={{ color: BAD }}>{r.error}</span> : `Status: ${r.status}`}</div>;
+  if (!res) return <div className="card">{r.status === "failed" ? <span style={{ color: BAD }}>{r.error}</span> : `Status: ${r.status}`}</div>;
   const t = res.timeframes[tf];
   const s = t?.summary ?? {};
   const v = res.validation.by_timeframe[tf];
@@ -136,17 +136,17 @@ function RunDetail({ id }: { id: string }) {
   const uniq = (iso: string) => { let x = Math.floor(Date.parse(iso) / 1000) + 19800; while (seen.has(x)) x++; seen.add(x); return x; };
   const equity = t ? t.equity_curve.map(e => ({ time: uniq(e.ts), value: e.equity })) : [];
   return <>
-    {res.warnings.map(w => <div key={w} style={{ ...card, color: WARN, padding: 10 }}>⚠ {w}</div>)}
-    <div style={card}><b>Timeframe comparison</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
+    {res.warnings.map(w => <div key={w} className="card" style={{ color: WARN, padding: 10 }}>⚠ {w}</div>)}
+    <div className="card"><b>Timeframe comparison</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
       ({r.params.from} → {r.params.to}, strategy {r.strategy_version}, data: {res.data_sources.join(", ") || "none"})</span>
       <Compare label="Timeframe" rows={(r.comparison ?? []).map(c => ({ ...c, label: `${c.timeframe} (${c.signals} signals)` }))} />
       {!!r.params.override_changes?.length && <div style={{ fontSize: 12, marginTop: 8, opacity: 0.85 }}>Overrides: {r.params.override_changes
         .map(c => `${c.path} ${JSON.stringify(c.old)} → ${JSON.stringify(c.new)}`).join(" · ")}</div>}
     </div>
     <nav style={{ display: "flex", gap: 4, marginBottom: 12 }}>{Object.keys(res.timeframes).map(x =>
-      <button key={x} style={{ ...btn, background: x === tf ? "#1d4ed8" : btn.background }} onClick={() => setTf(x)}>{x}</button>)}</nav>
+      <button key={x} style={{ ...btn, background: x === tf ? "var(--accent)" : btn.background }} onClick={() => setTf(x)}>{x}</button>)}</nav>
     {t && <>
-      <div style={{ ...card, display: "flex", gap: 24, flexWrap: "wrap" }}>
+      <div className="card" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
         <Stat label="Net P&L"><Pnl v={s.net_pnl} /></Stat><Stat label="Gross P&L"><Pnl v={s.gross_pnl} /></Stat>
         <Stat label="Charges">{inr(s.total_costs)}</Stat><Stat label="Trades">{s.trades}</Stat>
         <Stat label="Won / lost">{s.wins} / {s.losses}</Stat><Stat label="Win rate">{s.win_rate == null ? "—" : `${s.win_rate}%`}</Stat>
@@ -161,12 +161,12 @@ function RunDetail({ id }: { id: string }) {
         <Breakdown title="Market condition (session)" g={t.by_market_condition} />
         <Breakdown title="Setup" g={t.by_classification} /><Breakdown title="Expiry" g={t.by_expiry_type} />
         <Breakdown title="CALL vs PUT" g={t.by_direction} /><Breakdown title="Exit type" g={t.by_exit_reason} />
-        <div style={{ ...card, flex: 1, minWidth: 220 }}><b>Entries blocked by risk rules</b>
+        <div className="card" style={{ flex: 1, minWidth: 220 }}><b>Entries blocked by risk rules</b>
           {Object.keys(t.entries_blocked).length === 0 ? <div style={{ opacity: 0.6 }}>None</div> :
             Object.entries(t.entries_blocked).map(([k, n]) => <div key={k} style={{ fontSize: 13 }}>{k}: {n}</div>)}
           {Object.entries(t.orders_rejected).map(([k, n]) => <div key={k} style={{ fontSize: 13, color: WARN }}>rejected ({k}): {n}</div>)}</div>
       </div>
-      {v && <div style={card}><b>Validation</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
+      {v && <div className="card"><b>Validation</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
         in-sample {res.validation.in_sample.from ?? "—"} → {res.validation.in_sample.to ?? "—"} ·
         out-of-sample {res.validation.out_of_sample.from ?? "—"} → {res.validation.out_of_sample.to ?? "—"}</span>
         <Compare label="Period" rows={[{ label: "In-sample", ...v.in_sample }, { label: "Out-of-sample", ...v.out_of_sample },
@@ -174,7 +174,7 @@ function RunDetail({ id }: { id: string }) {
         {v.walk_forward.length > 1 && <><div style={{ marginTop: 10, fontSize: 13 }}>Walk-forward windows</div>
           <Compare label="Window" rows={v.walk_forward.map(w => ({ ...w, label: `${w.from} → ${w.to}` }))} /></>}
       </div>}
-      <div style={{ ...card, overflowX: "auto" }}><b>Trades ({tf})</b>
+      <div className="card" style={{ overflowX: "auto" }}><b>Trades ({tf})</b>
         <table style={table}><thead><tr>{["Entry", "Contract", "Dir", "Qty", "Entry ₹", "Exit", "Exit ₹", "Reason", "Setup",
           "Session", "Charges", "Net"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
           <tbody>{trades.map(x => <tr key={x.id}><td style={td}>{istDT(x.entry_ts)}</td><td style={td}>{x.symbol}</td>
@@ -183,7 +183,7 @@ function RunDetail({ id }: { id: string }) {
             <td style={td}>{x.classification}</td><td style={{ ...td, fontSize: 11 }}>{x.market_conditions.join(", ")}</td>
             <td style={td}>{num(x.charges, 0)}</td><td style={td}><Pnl v={x.realized_pnl} /></td></tr>)}</tbody></table></div>
     </>}
-    <div style={card}><b>Sessions</b> <span style={{ fontSize: 12, opacity: 0.6 }}>coverage: {Object.entries(res.coverage)
+    <div className="card"><b>Sessions</b> <span style={{ fontSize: 12, opacity: 0.6 }}>coverage: {Object.entries(res.coverage)
       .map(([k, n]) => `${k.replace(/_/g, " ")} ${n}`).join(" · ")}</span>
       <div style={{ fontSize: 12, marginTop: 6 }}>{res.sessions.map(x => <div key={x.date}>{x.date}: {x.conditions.join(", ") || "—"}</div>)}</div></div>
   </>;
@@ -197,12 +197,12 @@ export function BacktestPage({ canRun, isAdmin }: { canRun: boolean; isAdmin: bo
   useEffect(() => { load(); const i = setInterval(load, 3000); return () => clearInterval(i); }, []);
   return <>
     {canRun && <NewRun onCreated={load} />}
-    <div style={card}><b>Runs</b>
+    <div className="card"><b>Runs</b>
       <table style={table}><thead><tr>{["Created", "Name", "Range", "Timeframes", "Strategy", "Status", "Primary result", ""]
         .map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{runs.map(r => {
           const best = r.comparison?.find(c => c.timeframe === "10m") ?? r.comparison?.[0];
-          return <tr key={r.id} style={{ cursor: "pointer", background: open === r.id ? "#1f2430" : undefined }}
+          return <tr key={r.id} style={{ cursor: "pointer", background: open === r.id ? "var(--surface-2)" : undefined }}
             onClick={() => setOpen(open === r.id ? null : r.id)}>
             <td style={td}>{istDT(r.created_at)}</td><td style={td}>{r.name}</td><td style={td}>{r.params.from} → {r.params.to}</td>
             <td style={td}>{r.params.timeframes.join(", ")}</td><td style={td}>{r.strategy_version}</td>

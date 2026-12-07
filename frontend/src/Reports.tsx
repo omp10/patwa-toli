@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, API, send } from "./api";
-import { BAD, GOOD, MUTED, WARN, btn, card, input, td, th } from "./ui";
+import { BAD, GOOD, MUTED, WARN, btn, input, td, th } from "./ui";
 
 type Meta = { key: string; title: string; period: "date" | "week_of" | "month" | "range" | "none"; filters: string[] };
 type Table = { title: string; columns: string[]; rows: (string | number | boolean | null)[][]; note: string | null };
@@ -93,10 +93,10 @@ export function ReportsPage() {
     }
   };
   return <>
-    <div style={card}>
+    <div className="card">
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {metas.map(m => <button key={m.key} onClick={() => setKey(m.key)} style={{ ...btn, fontSize: 12,
-          background: m.key === key ? "#1e3a5f" : btn.background, borderColor: m.key === key ? "#60a5fa" : "#3a3f4a" }}>{m.title.replace(" Report", "")}</button>)}
+          background: m.key === key ? "var(--accent-soft)" : btn.background, borderColor: m.key === key ? "var(--accent-2)" : "var(--border-strong)" }}>{m.title.replace(" Report", "")}</button>)}
       </div>
       {meta && <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 14, fontSize: 13 }}>
         {meta.period === "range" && <>
@@ -104,20 +104,20 @@ export function ReportsPage() {
           <label>To <input type="date" style={input} value={p.to} onChange={set("to")} /></label></>}
         {meta.period !== "range" && meta.period !== "none" && field(meta.period)}
         {meta.filters.map(field)}
-        <button style={{ ...btn, background: "#1e3a5f" }} disabled={!!busy} onClick={view}>{busy === "view" ? "Loading…" : "View"}</button>
+        <button style={{ ...btn, background: "var(--accent-soft)" }} disabled={!!busy} onClick={view}>{busy === "view" ? "Loading…" : "View"}</button>
         <span style={{ color: MUTED }}>Download:</span>
         {(["pdf", "xlsx", "csv"] as const).map(f => <button key={f} style={btn} disabled={!!busy} onClick={() => exp(f)}>
           {busy === f ? "…" : { pdf: "PDF", xlsx: "Excel", csv: "CSV" }[f]}</button>)}
       </div>}
       {err && <div style={{ color: BAD, marginTop: 8, fontSize: 13 }}>{err}</div>}
     </div>
-    {rep && <div style={card}>
+    {rep && <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap" }}>
         <b style={{ fontSize: 16 }}>{rep.title}</b>
         <span style={{ fontSize: 12, color: MUTED }}>{rep.period} · generated {new Date(rep.generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10, marginTop: 12 }}>
-        {rep.summary.map(s => <div key={s.label} style={{ background: "#0f1115", borderRadius: 6, padding: "8px 10px" }}>
+        {rep.summary.map(s => <div key={s.label} style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "8px 10px" }}>
           <div style={{ fontSize: 11, color: MUTED }}>{s.label}</div>
           <div style={{ fontSize: 16, fontWeight: 600, color: /P&L|Worst day/.test(s.label) && typeof s.value === "number"
             ? s.value > 0 ? GOOD : s.value < 0 ? BAD : undefined : undefined }}>{fmt(s.value)}</div>
@@ -155,7 +155,7 @@ function ReplayPanel() {
     if (pending) { sessionStorage.removeItem(REPLAY_KEY); run(pending); }
   }, []);
   return (
-    <div style={card} id="replay">
+    <div className="card" id="replay">
       <b>Replay a decision</b>
       <div style={{ fontSize: 12, color: MUTED, margin: "4px 0 10px" }}>
         Re-runs the stored market inputs through the analysis and decision engines. With the original configuration it
@@ -167,7 +167,7 @@ function ReplayPanel() {
           <option value="">original configuration</option>
           {versions.map(v => <option key={v.id} value={v.id}>v{v.version} (#{v.id}, {new Date(v.ts).toLocaleDateString("en-IN")})</option>)}
         </select>
-        <button style={{ ...btn, background: "#1e3a5f" }} disabled={busy} onClick={() => run()}>{busy ? "Replaying…" : "Replay"}</button>
+        <button style={{ ...btn, background: "var(--accent-soft)" }} disabled={busy} onClick={() => run()}>{busy ? "Replaying…" : "Replay"}</button>
       </div>
       {err && <div style={{ color: BAD, marginTop: 8, fontSize: 13 }}>{err}</div>}
       {res && <div style={{ marginTop: 12, fontSize: 13 }}>

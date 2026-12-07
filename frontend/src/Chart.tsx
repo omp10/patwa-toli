@@ -12,8 +12,7 @@ type MTF = { active: string; higher: string; aligned_direction: string; conflict
 const TFS = ["1m", "3m", "5m", "10m", "15m"];
 const IST = 19800; // chart has no timezone support: shift UTC -> IST for display
 const t = (iso: string) => (Date.parse(iso) / 1000 + IST) as UTCTimestamp;
-const card = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 } as const;
-const color = (s: string) => (s === "BULLISH" ? "#4ade80" : s === "BEARISH" ? "#f87171" : s === "NEUTRAL" ? "#fbbf24" : "#888");
+const color = (s: string) => (s === "BULLISH" ? "#2ec27e" : s === "BEARISH" ? "#f0525f" : s === "NEUTRAL" ? "#f2b33d" : "#7d889b");
 const yn = (b: boolean | null) => (b == null ? "–" : b ? "above" : "below");
 const structure = (bos: number, sweep: number) =>
   bos ? (bos > 0 ? "BOS ↑" : "BOS ↓") : sweep ? (sweep > 0 ? "sweep ↑" : "sweep ↓") : "–";
@@ -24,10 +23,10 @@ export function NiftyChart() {
   const refs = useRef<{ chart: IChartApi; c: ISeriesApi<"Candlestick">; lines: ISeriesApi<"Line">[] } | null>(null);
 
   useEffect(() => {
-    const chart = createChart(box.current!, { height: 380, layout: { background: { color: "#171a21" }, textColor: "#ccc" },
-      grid: { vertLines: { color: "#222" }, horzLines: { color: "#222" } }, timeScale: { timeVisible: true } });
+    const chart = createChart(box.current!, { height: 380, layout: { background: { color: "#11161f" }, textColor: "#b4bdcb" },
+      grid: { vertLines: { color: "#1a2130" }, horzLines: { color: "#1a2130" } }, timeScale: { timeVisible: true } });
     const c = chart.addCandlestickSeries();
-    const lines = ["#60a5fa", "#f472b6", "#fbbf24"].map(col => chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false }));
+    const lines = ["#6ea4ff", "#f472b6", "#f2b33d"].map(col => chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false }));
     refs.current = { chart, c, lines };
     const ro = new ResizeObserver(() => chart.applyOptions({ width: box.current!.clientWidth }));
     ro.observe(box.current!);
@@ -48,7 +47,7 @@ export function NiftyChart() {
       r.c.setMarkers(snaps.filter(s => s.bos || s.sweep).map((s): SeriesMarker<Time> => {
         const up = (s.bos || s.sweep) > 0;
         return {
-          time: t(s.ts), position: up ? "belowBar" : "aboveBar", color: up ? "#4ade80" : "#f87171",
+          time: t(s.ts), position: up ? "belowBar" : "aboveBar", color: up ? "#2ec27e" : "#f0525f",
           shape: s.bos ? (up ? "arrowUp" : "arrowDown") : "circle", text: structure(s.bos, s.sweep),
         };
       }));
@@ -59,14 +58,14 @@ export function NiftyChart() {
   }, [tf]);
 
   return (
-    <div style={card}>
+    <div className="card">
       <b>NIFTY 50</b>{" "}
       {TFS.map(x => (
         <button key={x} onClick={() => setTf(x)} style={{ marginLeft: 4, fontWeight: x === tf ? 700 : 400 }}>{x}</button>
       ))}
       <span style={{ fontSize: 11, opacity: 0.6, marginLeft: 12 }}>
-        <span style={{ color: "#60a5fa" }}>WMA3</span> · <span style={{ color: "#f472b6" }}>WMA10</span> ·{" "}
-        <span style={{ color: "#fbbf24" }}>EMA50</span> · completed candles only, IST
+        <span style={{ color: "#6ea4ff" }}>WMA3</span> · <span style={{ color: "#f472b6" }}>WMA10</span> ·{" "}
+        <span style={{ color: "#f2b33d" }}>EMA50</span> · completed candles only, IST
       </span>
       <div ref={box} style={{ marginTop: 8 }} />
     </div>
@@ -81,12 +80,12 @@ export function MtfTable() {
     const id = setInterval(load, 3000);
     return () => clearInterval(id);
   }, []);
-  if (!m) return <div style={card}>Multi-timeframe: waiting for candle worker…</div>;
+  if (!m) return <div className="card">Multi-timeframe: waiting for candle worker…</div>;
   return (
-    <div style={card}>
+    <div className="card">
       <b>Multi-timeframe</b>{" "}
       <span style={{ color: color(m.aligned_direction) }}>{m.active} + {m.higher}: {m.aligned_direction}</span>
-      {m.conflicts.length > 0 && <span style={{ color: "#fbbf24" }}> · conflicts: {m.conflicts.join(", ")}</span>}
+      {m.conflicts.length > 0 && <span style={{ color: "#f2b33d" }}> · conflicts: {m.conflicts.join(", ")}</span>}
       <table style={{ width: "100%", fontSize: 12, marginTop: 8, textAlign: "center" }}>
         <thead style={{ opacity: 0.6 }}><tr><th>TF</th><th>Trend</th><th>WMA3 vs 10</th><th>EMA50</th><th>VWAP (fut)</th>
           <th>Rel vol (fut)</th><th>Candle</th><th>Structure</th><th>Last close</th></tr></thead>

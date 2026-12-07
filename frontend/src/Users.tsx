@@ -1,10 +1,24 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
-import { BAD, GOOD, MUTED, btn, card, input, istDT, table, td, th } from "./ui";
+import { BAD, GOOD, MUTED, btn, input, istDT, table, td, th } from "./ui";
 
 type User = { id: string; email: string; role: string; is_active: boolean; created_at: string; last_login_at: string | null };
 type Audit = { id: number; ts: string; email: string | null; action: string; detail: Record<string, unknown> };
 const ROLES = ["admin", "operator", "viewer"];
+
+/** Audit detail as key/value chips; nested values stay compact JSON. */
+function Detail({ d }: { d: Record<string, unknown> }) {
+  const entries = Object.entries(d ?? {});
+  if (!entries.length) return <span style={{ color: MUTED }}>—</span>;
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
+    {entries.map(([k, v]) => {
+      const text = typeof v === "string" ? v : JSON.stringify(v);
+      return <span key={k} title={text} style={{ fontSize: 11.5, fontFamily: "var(--mono)", background: "var(--surface-2)",
+        border: "1px solid var(--border)", borderRadius: 5, padding: "1px 6px", maxWidth: 520, overflow: "hidden",
+        textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ color: MUTED }}>{k}</span> {text}</span>;
+    })}
+  </div>;
+}
 
 export function UsersPage({ meId }: { meId: string }) {
   const [users, setUsers] = useState<User[]>([]);
@@ -14,7 +28,7 @@ export function UsersPage({ meId }: { meId: string }) {
   useEffect(() => { load(); }, []);
   const act = (p: Promise<unknown>, ok: string) => p.then(() => { setMsg([GOOD, ok]); load(); }).catch(e => setMsg([BAD, String(e)]));
   return <>
-    <div style={card}>
+    <div className="card">
       <b>Users</b>
       {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
       <table style={table}><thead><tr>{["Email", "Role", "Status", "Last login", "Created", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
@@ -33,7 +47,7 @@ export function UsersPage({ meId }: { meId: string }) {
             <button style={btn} onClick={() => act(send(`/api/users/${u.id}/revoke-sessions`, "POST"), `${u.email} signed out everywhere`)}>Sign out</button>
           </>}</td></tr>)}</tbody></table>
     </div>
-    <form style={{ ...card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} onSubmit={e => {
+    <form className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} onSubmit={e => {
       e.preventDefault();
       act(send("/api/users", "POST", nu), `Created ${nu.email}`).then(() => setNu({ email: "", password: "", role: "viewer" }));
     }}>
@@ -56,21 +70,23 @@ export function AuditPage() {
   const [rows, setRows] = useState<Audit[]>([]);
   const [action, setAction] = useState("");
   useEffect(() => { api<Audit[]>(`/api/audit?limit=300${action ? `&action=${action}` : ""}`).then(setRows).catch(() => {}); }, [action]);
-  return <div style={card}>
+  return <div className="card">
     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><b>Audit log</b>
       <select style={btn} value={action} onChange={e => setAction(e.target.value)}>
         {Object.entries(GROUPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
     <table style={table}><thead><tr>{["Time", "User", "Action", "Detail"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
-      <tbody>{rows.map(a => <tr key={a.id}><td style={td}>{istDT(a.ts)}</td><td style={td}>{a.email ?? "system"}</td>
-        <td style={{ ...td, color: a.action === "login_failed" ? BAD : undefined }}>{a.action}</td>
-        <td style={{ ...td, fontSize: 12, fontFamily: "monospace", wordBreak: "break-all" }}>{JSON.stringify(a.detail)}</td></tr>)}</tbody></table>
+      <tbody>{rows.map(a => <tr key={a.id}><td style={{ ...td, whiteSpace: "nowrap", color: "var(--text-2)" }}>{istDT(a.ts)}</td>
+        <td style={{ ...td, whiteSpace: "nowrap" }}>{a.email ?? "system"}</td>
+        <td style={{ ...td, whiteSpace: "nowrap", fontWeight: 600, color: a.action === "login_failed" ? BAD : undefined }}>
+          {a.action.replace(/_/g, " ")}</td>
+        <td style={td}><Detail d={a.detail} /></td></tr>)}</tbody></table>
   </div>;
 }
 
 export function AccountPage({ email, onToken }: { email: string; onToken: (t: string | null) => void }) {
   const [cur, setCur] = useState(""), [pw, setPw] = useState(""), [pw2, setPw2] = useState("");
   const [msg, setMsg] = useState<[string, string] | null>(null);
-  return <div style={card}>
+  return <div className="card">
     <b>My account</b> · {email}
     {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
     <form style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }} onSubmit={e => {

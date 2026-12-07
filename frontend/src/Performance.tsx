@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createChart, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import { api } from "./api";
-import { BAD, GOOD, Pnl, Stat, btn, card, inr, input, num, table, td, th } from "./ui";
+import { BAD, Pnl, Stat, btn, inr, input, num, table, td, th } from "./ui";
 
 type Group = { trades: number; wins: number; net: number; win_rate: number | null };
 type Perf = {
@@ -12,6 +12,8 @@ type Perf = {
 };
 type Filters = Record<string, string[]>;
 const IST = 19800;
+// lightweight-charts draws on canvas and cannot read CSS variables: hex copies of the theme tokens.
+const HEX = { surface: "#11161f", grid: "#171d29", text: "#b4bdcb", accent: "#6ea4ff", good: "#2ec27e", bad: "#f0525f" };
 const LABEL: Record<string, string> = { direction: "CALL/PUT", classification: "Setup", timeframe: "Timeframe",
   condition: "Market condition", strategy_version: "Strategy version", exit_reason: "Exit type", expiry: "Expiry type" };
 
@@ -22,14 +24,14 @@ export function SeriesChart({ points, kind, label, height = 220 }: { points: { t
   const [hover, setHover] = useState<string>("");
   useEffect(() => {
     if (!box.current || !points.length) return;
-    const chart: IChartApi = createChart(box.current, { height, layout: { background: { color: "#171a21" }, textColor: "#bbb" },
-      grid: { vertLines: { visible: false }, horzLines: { color: "#23272f" } }, timeScale: { timeVisible: kind !== "bars" },
+    const chart: IChartApi = createChart(box.current, { height, layout: { background: { color: HEX.surface }, textColor: HEX.text },
+      grid: { vertLines: { visible: false }, horzLines: { color: HEX.grid } }, timeScale: { timeVisible: kind !== "bars" },
       rightPriceScale: { borderVisible: false }, handleScroll: false, handleScale: false });
     const data = points.map(p => ({ ...p, time: p.time as UTCTimestamp }));
     const s = kind === "bars" ? chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false })
-      : kind === "area" ? chart.addAreaSeries({ lineColor: BAD, topColor: "#f8717100", bottomColor: "#f8717155", lineWidth: 2,
+      : kind === "area" ? chart.addAreaSeries({ lineColor: HEX.bad, topColor: "#f0525f00", bottomColor: "#f0525f55", lineWidth: 2,
         priceLineVisible: false })
-      : chart.addLineSeries({ color: "#60a5fa", lineWidth: 2, priceLineVisible: false });
+      : chart.addLineSeries({ color: HEX.accent, lineWidth: 2, priceLineVisible: false });
     s.setData(data);
     chart.timeScale().fitContent();
     chart.subscribeCrosshairMove(e => {
@@ -40,7 +42,7 @@ export function SeriesChart({ points, kind, label, height = 220 }: { points: { t
     });
     return () => chart.remove();
   }, [points, kind, height]);
-  return <div style={{ ...card, flex: 1, minWidth: 340 }}>
+  return <div className="card" style={{ flex: 1, minWidth: 340 }}>
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>
       <b>{label}</b><span style={{ opacity: 0.8 }}>{hover}</span></div>
     {points.length ? <div ref={box} /> : <div style={{ opacity: 0.6, height: 60 }}>No closed trades for these filters</div>}
@@ -50,7 +52,7 @@ export function SeriesChart({ points, kind, label, height = 220 }: { points: { t
 export function Breakdown({ title, g }: { title: string; g: Record<string, Group> }) {
   const rows = Object.entries(g);
   if (!rows.length) return null;
-  return <div style={{ ...card, flex: 1, minWidth: 260 }}>
+  return <div className="card" style={{ flex: 1, minWidth: 260 }}>
     <b>{title}</b>
     <table style={table}><thead><tr><th style={th} /><th style={th}>Trades</th><th style={th}>Win %</th><th style={th}>Net</th></tr></thead>
       <tbody>{rows.map(([k, v]) => <tr key={k}><td style={td}>{k}</td><td style={td}>{v.trades}</td>
@@ -76,17 +78,17 @@ export function PerformancePage() {
   const equity = p ? p.equity_curve.map(e => ({ time: uniq(e.ts), value: e.equity })) : [];
   seen.clear();
   const dd = p ? p.equity_curve.map(e => ({ time: uniq(e.ts), value: e.drawdown })) : [];
-  const daily = p ? p.daily.map(d => ({ time: Date.parse(`${d.date}T00:00:00Z`) / 1000, value: d.pnl, color: d.pnl >= 0 ? GOOD : BAD })) : [];
+  const daily = p ? p.daily.map(d => ({ time: Date.parse(`${d.date}T00:00:00Z`) / 1000, value: d.pnl, color: d.pnl >= 0 ? HEX.good : HEX.bad })) : [];
   return <>
-    <div style={{ ...card, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+    <div className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
       <span style={{ opacity: 0.6 }}>From</span><input type="date" style={input} value={f.from ?? ""} onChange={e => set("from", e.target.value)} />
       <span style={{ opacity: 0.6 }}>to</span><input type="date" style={input} value={f.to ?? ""} onChange={e => set("to", e.target.value)} />
       {Object.keys(LABEL).map(k => <select key={k} style={btn} value={f[k] ?? ""} onChange={e => set(k, e.target.value)}>
         <option value="">{LABEL[k]}: all</option>{(opts[k] ?? []).map(o => <option key={o} value={o}>{o}</option>)}</select>)}
       {Object.values(f).some(Boolean) && <button style={btn} onClick={() => setF({})}>Clear</button>}
     </div>
-    {err && <div style={{ ...card, color: BAD }}>{err}</div>}
-    <div style={{ ...card, display: "flex", gap: 24, flexWrap: "wrap" }}>
+    {err && <div className="card" style={{ color: BAD }}>{err}</div>}
+    <div className="card" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
       <Stat label="Net P&L"><Pnl v={s.net_pnl} /></Stat>
       <Stat label="Signals" hint="Confirmed BUY CALL / BUY PUT decisions">{s.signals ?? "—"}</Stat>
       <Stat label="Paper trades">{s.trades ?? 0}</Stat>
@@ -117,7 +119,7 @@ export function PerformancePage() {
       <Breakdown title="Entry hour (IST)" g={p.by_hour} />
       <Breakdown title="Strategy version" g={p.by_strategy_version} />
     </div>}
-    {p && p.daily.length > 0 && <div style={card}><b>Daily P&L (table)</b>
+    {p && p.daily.length > 0 && <div className="card"><b>Daily P&L (table)</b>
       <table style={table}><tbody>{p.daily.map(d => <tr key={d.date}><td style={td}>{d.date}</td><td style={td}><Pnl v={d.pnl} /></td></tr>)}</tbody></table></div>}
   </>;
 }

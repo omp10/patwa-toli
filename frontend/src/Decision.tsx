@@ -14,8 +14,7 @@ type Row = { id: string; ts: string; condition: string; classification: string; 
   bearish_score: number; contract: string | null; entry_permitted: boolean; reasons: string[] };
 type Thresholds = { a_plus: number; qualified: number; watch: number; min_score_difference: number };
 
-const card = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 } as const;
-const COND: Record<string, string> = { BULLISH: "#4ade80", BEARISH: "#f87171", NEUTRAL: "#fbbf24", NO_TRADE: "#888" };
+const COND: Record<string, string> = { BULLISH: "var(--good)", BEARISH: "var(--bad)", NEUTRAL: "var(--warn)", NO_TRADE: "var(--text-muted)" };
 const CLS: Record<string, string> = { A_PLUS: "A+", QUALIFIED: "Qualified", WATCH: "Watch", NO_TRADE: "No trade" };
 const ist = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
 
@@ -23,10 +22,10 @@ function ScoreBar({ label, v, color, t }: { label: string; v: number; color: str
   return (
     <div style={{ marginBottom: 8 }}>
       <div style={{ fontSize: 12, opacity: 0.7 }}>{label} <b style={{ color, fontSize: 18 }}>{v.toFixed(1)}</b></div>
-      <div style={{ position: "relative", background: "#262a33", height: 12, borderRadius: 6 }}>
+      <div style={{ position: "relative", background: "var(--surface-3)", height: 12, borderRadius: 6 }}>
         <div style={{ background: color, height: 12, borderRadius: 6, width: `${Math.min(v, 100)}%` }} />
         {t && [t.watch, t.qualified, t.a_plus].map(x => (
-          <div key={x} title={`${x}`} style={{ position: "absolute", left: `${x}%`, top: -2, bottom: -2, width: 1, background: "#ddd", opacity: 0.6 }} />
+          <div key={x} title={`${x}`} style={{ position: "absolute", left: `${x}%`, top: -2, bottom: -2, width: 1, background: "var(--text-2)", opacity: 0.6 }} />
         ))}
       </div>
     </div>
@@ -47,11 +46,11 @@ export function DecisionPanel() {
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, []);
-  if (!d) return <div style={card}>Decision engine: waiting…</div>;
+  if (!d) return <div className="card">Decision engine: waiting…</div>;
   const provisional = !d.trigger.startsWith("close_");
   return (
     <>
-      <div style={{ ...card, borderLeft: `6px solid ${COND[d.condition]}` }}>
+      <div className="card" style={{ borderLeft: `6px solid ${COND[d.condition]}` }}>
         <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
           <div style={{ minWidth: 220 }}>
             <div style={{ fontSize: 12, opacity: 0.6 }}>Decision · {d.timeframe} · {ist(d.ts)} {provisional && "· provisional"}</div>
@@ -59,14 +58,14 @@ export function DecisionPanel() {
               {d.condition.replace("_", " ")}{d.direction ? ` → BUY ${d.direction}` : ""}
             </div>
             <div style={{ fontSize: 14 }}>{CLS[d.classification]}</div>
-            <div style={{ marginTop: 8, fontSize: 14, fontWeight: 600, color: d.entry_permitted ? "#4ade80" : "#aaa" }}>
+            <div style={{ marginTop: 8, fontSize: 14, fontWeight: 600, color: d.entry_permitted ? "var(--good)" : "var(--text-2)" }}>
               {d.entry_permitted ? "✓ Paper entry permitted" : "Entry not permitted"}
             </div>
             {d.contract && <div style={{ fontSize: 12 }}>{d.contract.moneyness} {d.contract.quote.symbol} · suitability {d.contract_score?.toFixed(0)}</div>}
           </div>
           <div style={{ flex: 1, minWidth: 280 }}>
-            <ScoreBar label="Bullish" v={d.bullish_score} color="#4ade80" t={t} />
-            <ScoreBar label="Bearish" v={d.bearish_score} color="#f87171" t={t} />
+            <ScoreBar label="Bullish" v={d.bullish_score} color="var(--good)" t={t} />
+            <ScoreBar label="Bearish" v={d.bearish_score} color="var(--bad)" t={t} />
             <div style={{ fontSize: 12, opacity: 0.7 }}>
               gap {d.score_difference.toFixed(1)}{t ? ` (min ${t.min_score_difference})` : ""}
               {d.conflict_penalty > 0 && ` · conflict penalty −${d.conflict_penalty.toFixed(1)}`}
@@ -76,7 +75,7 @@ export function DecisionPanel() {
         <div style={{ fontSize: 13, marginTop: 10 }}>
           {d.reasons.map(r => <div key={r}>• {r}</div>)}
           {d.required_confirmations.length > 0 && (
-            <div style={{ marginTop: 6, color: "#fbbf24" }}>Waiting for: {d.required_confirmations.join(" · ")}</div>
+            <div style={{ marginTop: 6, color: "var(--warn)" }}>Waiting for: {d.required_confirmations.join(" · ")}</div>
           )}
           <div style={{ marginTop: 6, fontSize: 12, opacity: 0.75 }}>
             Supporting: {d.supporting.join(", ") || "–"} · Conflicting: {d.conflicting.join(", ") || "–"}
@@ -89,7 +88,7 @@ export function DecisionPanel() {
             {d.params.map(p => (
               <tr key={p.parameter} style={{ opacity: p.available ? 1 : 0.45 }}>
                 <td style={{ textAlign: "left" }}>{p.parameter}</td><td>{p.weight.toFixed(0)}</td>
-                <td style={{ color: "#4ade80" }}>{p.bullish_points.toFixed(1)}</td><td style={{ color: "#f87171" }}>{p.bearish_points.toFixed(1)}</td>
+                <td style={{ color: "var(--good)" }}>{p.bullish_points.toFixed(1)}</td><td style={{ color: "var(--bad)" }}>{p.bearish_points.toFixed(1)}</td>
               </tr>
             ))}
           </tbody>
@@ -98,7 +97,7 @@ export function DecisionPanel() {
           A+ is a strategy-defined quality band, not a probability of profit. Risk checks (Phase 6) can still veto any entry.
         </div>
       </div>
-      <div style={card}>
+      <div className="card">
         <b>Confirmed decisions</b> <span style={{ fontSize: 12, opacity: 0.6 }}>(candle closes)</span>
         <table style={{ width: "100%", fontSize: 12, marginTop: 8 }}>
           <thead style={{ opacity: 0.6 }}><tr><th>Time</th><th>Condition</th><th>Band</th><th>Bull</th><th>Bear</th><th>Contract</th><th>Entry</th><th style={{ textAlign: "left" }}>Reason</th><th /></tr></thead>

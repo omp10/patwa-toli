@@ -12,7 +12,6 @@ type Selection = { side: string; reason: string; chosen: Candidate | null; atm: 
 type Result = { ts: string; timeframe: string; trigger: string; flags: string[];
   readings: Record<string, Reading>; selections: Record<string, Selection> };
 
-const card = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 } as const;
 const LABELS: Record<string, string> = {
   open_interest: "Open Interest", heavyweights: "Heavyweights", india_vix: "India VIX", delta: "Delta",
   gamma: "Gamma", theta: "Theta", vega: "Vega", atm_itm: "ATM / ITM", eps: "EPS (entry)",
@@ -20,7 +19,7 @@ const LABELS: Record<string, string> = {
 
 function Bar({ v, color }: { v: number; color: string }) {
   return (
-    <div style={{ background: "#262a33", height: 8, borderRadius: 4, width: 120, display: "inline-block" }}>
+    <div style={{ background: "var(--surface-3)", height: 8, borderRadius: 4, width: 120, display: "inline-block" }}>
       <div style={{ background: color, height: 8, borderRadius: 4, width: `${Math.round(v * 100)}%` }} />
     </div>
   );
@@ -31,8 +30,8 @@ function ContractCard({ s }: { s: Selection }) {
   return (
     <div style={{ flex: 1, minWidth: 320 }}>
       <b>{s.side === "CE" ? "BUY CALL" : "BUY PUT"}</b>{" "}
-      {s.chosen ? <span style={{ color: "#4ade80" }}>{s.chosen.moneyness} {s.chosen.quote.symbol}</span>
-        : <span style={{ color: "#f87171" }}>no eligible contract</span>}
+      {s.chosen ? <span style={{ color: "var(--good)" }}>{s.chosen.moneyness} {s.chosen.quote.symbol}</span>
+        : <span style={{ color: "var(--bad)" }}>no eligible contract</span>}
       <div style={{ fontSize: 12, opacity: 0.7 }}>{s.reason}</div>
       {c && (
         <>
@@ -44,7 +43,7 @@ function ContractCard({ s }: { s: Selection }) {
             <tbody>
               {Object.entries(c.checks).map(([k, ch]) => (
                 <tr key={k}>
-                  <td style={{ color: ch.passed ? "#4ade80" : "#f87171", width: 16 }}>{ch.passed ? "✓" : "✗"}</td>
+                  <td style={{ color: ch.passed ? "var(--good)" : "var(--bad)", width: 16 }}>{ch.passed ? "✓" : "✗"}</td>
                   <td style={{ width: 70 }}>{k}</td>
                   <td style={{ width: 40, opacity: 0.7 }}>{Math.round(ch.score * 100)}</td>
                   <td style={{ opacity: 0.7 }}>{ch.detail}</td>
@@ -67,16 +66,16 @@ export function AnalysisPanel() {
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, []);
-  if (!r) return <div style={card}>Ten-parameter analysis: waiting for analysis worker…</div>;
+  if (!r) return <div className="card">Ten-parameter analysis: waiting for analysis worker…</div>;
   return (
     <>
-      <div style={card}>
+      <div className="card">
         <b>Ten-parameter analysis</b>{" "}
         <span style={{ fontSize: 12, opacity: 0.7 }}>
           {r.timeframe} · {r.trigger} · {new Date(r.ts).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })}
         </span>
         {r.flags.map(f => (
-          <div key={f} style={{ fontSize: 12, color: f.startsWith("NO_TRADE") ? "#f87171" : "#fbbf24" }}>{f}</div>
+          <div key={f} style={{ fontSize: 12, color: f.startsWith("NO_TRADE") ? "var(--bad)" : "var(--warn)" }}>{f}</div>
         ))}
         <table style={{ width: "100%", fontSize: 13, marginTop: 8 }}>
           <thead style={{ opacity: 0.6, fontSize: 12 }}>
@@ -87,8 +86,8 @@ export function AnalysisPanel() {
               <Fragment key={k}>
                 <tr onClick={() => setOpen(open === k ? null : k)} style={{ cursor: "pointer", opacity: x.available ? 1 : 0.5 }}>
                   <td>{LABELS[k] ?? k}</td>
-                  <td><Bar v={x.bullish} color="#4ade80" /> {Math.round(x.bullish * 100)}</td>
-                  <td><Bar v={x.bearish} color="#f87171" /> {Math.round(x.bearish * 100)}</td>
+                  <td><Bar v={x.bullish} color="var(--good)" /> {Math.round(x.bullish * 100)}</td>
+                  <td><Bar v={x.bearish} color="var(--bad)" /> {Math.round(x.bearish * 100)}</td>
                   <td style={{ fontSize: 12, opacity: 0.8 }}>
                     {x.available ? (x.evidence[0]?.detail ?? "") : `unavailable: ${x.reason}`}
                   </td>
@@ -108,7 +107,7 @@ export function AnalysisPanel() {
           Click a row for its evidence. Readings are inputs to the scoring engine (Phase 5), not trade signals.
         </div>
       </div>
-      <div style={{ ...card, display: "flex", gap: 24, flexWrap: "wrap" }}>
+      <div className="card" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
         {r.selections.CE && <ContractCard s={r.selections.CE} />}
         {r.selections.PE && <ContractCard s={r.selections.PE} />}
       </div>

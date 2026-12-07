@@ -1,0 +1,8 @@
+{
+  "_note": "Development-only test accounts for local UI testing. Loaded by `python -m app.dev.seed`, which refuses to run unless APP_ENV=development. Never reuse these passwords anywhere.",
+  "users": [
+    {"email": "admin@dev.local", "password": "dev-admin-pass", "role": "admin"},
+    {"email": "operator@dev.local", "password": "dev-operator-pass", "role": "operator"},
+    {"email": "viewer@dev.local", "password": "dev-viewer-pass", "role": "viewer"}
+  ]
+}

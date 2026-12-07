@@ -1,7 +1,17 @@
 import type { CSSProperties, ReactNode } from "react";
 
-export const card: CSSProperties = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 };
-export const GOOD = "#4ade80", BAD = "#f87171", WARN = "#fbbf24", MUTED = "#888";
+// Theme colours (CSS variables from styles.css) for inline styles.
+export const GOOD = "var(--good)", BAD = "var(--bad)", WARN = "var(--warn)", MUTED = "var(--text-muted)",
+  ACCENT = "var(--accent-2)";
+
+export const card: CSSProperties = { background: "var(--surface)", border: "1px solid var(--border)",
+  borderRadius: "var(--radius)", padding: 18, marginBottom: 16, boxShadow: "var(--shadow)" };
+export const table: CSSProperties = { width: "100%", fontSize: 13, borderCollapse: "collapse" };
+export const th: CSSProperties = { textAlign: "left" };
+export const td: CSSProperties = {};
+export const btn: CSSProperties = {};
+export const input: CSSProperties = {};
+
 export const ist = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) : "—";
 export const istDT = (iso?: string | null) => iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata",
   day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -13,23 +23,57 @@ export const mins = (a: string, b?: string | null) => {
 };
 
 export function Pnl({ v }: { v?: number | null }) {
-  if (v == null) return <span>—</span>;
-  return <span style={{ color: v >= 0 ? GOOD : BAD }}>{v >= 0 ? "▲ +" : "▼ "}{inr(v)}</span>;
+  if (v == null) return <span className="muted">—</span>;
+  return <span style={{ color: v > 0 ? GOOD : v < 0 ? BAD : undefined, fontWeight: 600, whiteSpace: "nowrap" }}>
+    {v > 0 ? "+" : v < 0 ? "−" : ""}₹{inr(Math.abs(v))}</span>;
 }
 
 export function Stat({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
-    <div title={hint} style={{ minWidth: 120 }}>
-      <div style={{ fontSize: 12, opacity: 0.6 }}>{label}</div>
-      <div style={{ fontSize: 20, fontWeight: 600 }}>{children}</div>
+    <div className="stat" title={hint}>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{children}</div>
     </div>
   );
 }
 
-export const table: CSSProperties = { width: "100%", fontSize: 13, borderCollapse: "collapse" };
-export const th: CSSProperties = { textAlign: "left", opacity: 0.6, fontWeight: 500, padding: "4px 6px", borderBottom: "1px solid #2a2f3a" };
-export const td: CSSProperties = { padding: "4px 6px", borderBottom: "1px solid #1f232c" };
-export const btn: CSSProperties = { background: "#262a33", color: "#e6e6e6", border: "1px solid #3a3f4a", borderRadius: 6,
-  padding: "4px 10px", cursor: "pointer" };
-export const input: CSSProperties = { background: "#0f1115", color: "#e6e6e6", border: "1px solid #3a3f4a", borderRadius: 4,
-  padding: "4px 6px" };
+export function Pill({ tone, children, dot, live }: { tone?: "good" | "bad" | "warn" | "accent"; children: ReactNode;
+  dot?: boolean; live?: boolean }) {
+  return <span className={`pill${tone ? ` pill-${tone}` : ""}`}>
+    {dot && <span className={`dot${live ? " live-dot" : ""}`} />}{children}</span>;
+}
+
+export function Card({ title, right, children, style }: { title?: ReactNode; right?: ReactNode; children: ReactNode;
+  style?: CSSProperties }) {
+  return (
+    <section className="card" style={style}>
+      {(title || right) && <div className="card-head"><div className="card-title">{title}</div>
+        {right && <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>{right}</div>}</div>}
+      {children}
+    </section>
+  );
+}
+
+// ---- icons (stroke icons, inherit currentColor) ----
+const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const svg = (d: ReactNode) => <svg viewBox="0 0 24 24" {...P}>{d}</svg>;
+export const Icon = {
+  dashboard: svg(<><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" />
+    <rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></>),
+  trades: svg(<><path d="M7 4v16M7 4 3.5 7.5M7 4l3.5 3.5" /><path d="M17 20V4m0 16-3.5-3.5M17 20l3.5-3.5" /></>),
+  performance: svg(<><path d="M3 20h18" /><path d="m4 15 5-5 4 4 7-8" /><path d="M15 6h5v5" /></>),
+  backtest: svg(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /><path d="M3.5 12H2m20 0h-1.5" /></>),
+  reports: svg(<><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6M9 9h2" /></>),
+  alerts: svg(<><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>),
+  config: svg(<><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" />
+    <circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>),
+  users: svg(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" />
+    <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.8c1.6.8 2.7 2.5 3 5.2" /></>),
+  audit: svg(<><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></>),
+  account: svg(<><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4.3-6 8-6s7 2 8 6" /></>),
+  logout: svg(<><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 17l-5-5 5-5M5 12h11" /></>),
+  check: svg(<path d="m5 12.5 4.5 4.5L19 7" />),
+  shield: svg(<><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z" /></>),
+  bolt: svg(<path d="M13 2 4 14h7l-1 8 9-12h-7z" />),
+  chart: svg(<><path d="M3 3v18h18" /><path d="M7 15l3-4 3 2 5-7" /></>),
+};

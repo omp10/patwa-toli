@@ -14,10 +14,9 @@ type Trade = { id: string; status: string; symbol: string; direction: string; in
   charges: number; realized_pnl: number };
 type RiskEv = { ts: string; rule: string; action: string; detail: string };
 
-const card = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 } as const;
 const ist = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
 const inr = (v?: number | null) => v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-const pnl = (v?: number | null) => <span style={{ color: (v ?? 0) >= 0 ? "#4ade80" : "#f87171" }}>{v == null ? "—" : `${v >= 0 ? "+" : ""}${inr(v)}`}</span>;
+const pnl = (v?: number | null) => <span style={{ color: (v ?? 0) >= 0 ? "var(--good)" : "var(--bad)" }}>{v == null ? "—" : `${v >= 0 ? "+" : ""}${inr(v)}`}</span>;
 
 function Stat({ label, children }: { label: string; children: React.ReactNode }) {
   return <div><div style={{ fontSize: 12, opacity: 0.6 }}>{label}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{children}</div></div>;
@@ -50,23 +49,23 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
     try { await api(`/api/trading/trades/${id}/close`, { method: "POST" }); setErr(""); }
     catch (e) { setErr(String(e)); }
   };
-  if (!s) return <div style={card}>Paper trading: waiting…</div>;
+  if (!s) return <div className="card">Paper trading: waiting…</div>;
   const ks = s.kill_switch;
   return (
     <>
-      <div style={{ ...card, borderLeft: `6px solid ${ks.active ? "#f87171" : "#4ade80"}` }}>
+      <div className="card" style={{ borderLeft: `6px solid ${ks.active ? "var(--bad)" : "var(--good)"}` }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <div style={{ fontWeight: 700 }}>Paper trading <span style={{ fontSize: 12, opacity: 0.6 }}>(simulated, no broker orders)</span>
-            {s.stale && <span style={{ color: "#fbbf24", marginLeft: 8 }}>trader not running</span>}</div>
-          {canOperate && <button onClick={toggleKill} style={{ background: ks.active ? "#374151" : "#b91c1c", color: "#fff",
+            {s.stale && <span style={{ color: "var(--warn)", marginLeft: 8 }}>trader not running</span>}</div>
+          {canOperate && <button onClick={toggleKill} style={{ background: ks.active ? "var(--border-strong)" : "var(--bad)", color: "#fff",
             border: 0, borderRadius: 6, padding: "6px 14px", cursor: "pointer" }}>
             {ks.active ? "Release kill switch" : "KILL SWITCH"}</button>}
         </div>
-        {ks.active && <div style={{ color: "#f87171", marginBottom: 12 }}>
+        {ks.active && <div style={{ color: "var(--bad)", marginBottom: 12 }}>
           Kill switch ON{ks.auto ? " (automatic)" : ""}: {ks.reason}{ks.ts ? ` · ${ist(ks.ts)}` : ""}. New entries blocked.</div>}
-        {s.data_blocked && <div style={{ color: "#fbbf24", marginBottom: 12 }}>Market data unhealthy: new entries blocked.</div>}
+        {s.data_blocked && <div style={{ color: "var(--warn)", marginBottom: 12 }}>Market data unhealthy: new entries blocked.</div>}
         {s.cooldown_until && new Date(s.cooldown_until) > new Date() &&
-          <div style={{ color: "#fbbf24", marginBottom: 12 }}>Loss cooldown until {ist(s.cooldown_until)}</div>}
+          <div style={{ color: "var(--warn)", marginBottom: 12 }}>Loss cooldown until {ist(s.cooldown_until)}</div>}
         <div style={{ display: "flex", gap: 32, flexWrap: "wrap" }}>
           <Stat label="Day P&L">{pnl(s.day_pnl)}</Stat>
           <Stat label="Realized">{pnl(s.realized_today)}</Stat>
@@ -77,10 +76,10 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
           <Stat label="Positions">{s.open_positions.length} / {s.max_positions ?? "—"}</Stat>
           <Stat label="Losses in a row">{s.consecutive_losses ?? 0}</Stat>
         </div>
-        {err && <div style={{ color: "#f87171", marginTop: 8 }}>{err}</div>}
+        {err && <div style={{ color: "var(--bad)", marginTop: 8 }}>{err}</div>}
       </div>
 
-      <div style={card}>
+      <div className="card">
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Open positions</div>
         {s.open_positions.length === 0 ? <div style={{ opacity: 0.6 }}>None</div> : (
           <table style={{ width: "100%", fontSize: 13 }}>
@@ -99,7 +98,7 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
       </div>
 
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-        <div style={{ ...card, flex: 2, minWidth: 420 }}>
+        <div className="card" style={{ flex: 2, minWidth: 420 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>Closed trades</div>
           {trades.length === 0 ? <div style={{ opacity: 0.6 }}>None yet</div> : (
             <table style={{ width: "100%", fontSize: 13 }}>
@@ -111,7 +110,7 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
                   <td>{pnl(t.realized_pnl)}</td><td>{t.exit_ts ? ist(t.exit_ts) : ""}</td></tr>))}</tbody>
             </table>)}
         </div>
-        <div style={{ ...card, flex: 1, minWidth: 280 }}>
+        <div className="card" style={{ flex: 1, minWidth: 280 }}>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>Risk events</div>
           {risk.length === 0 ? <div style={{ opacity: 0.6 }}>None</div> : risk.map((e, i) => (
             <div key={i} style={{ fontSize: 12, marginBottom: 6 }}>

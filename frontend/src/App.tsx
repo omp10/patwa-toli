@@ -13,6 +13,7 @@ import { ConfigPage } from "./Config";
 import { AccountPage, AuditPage, UsersPage } from "./Users";
 import { ReportsPage } from "./Reports";
 import { NotificationsPanel } from "./Notify";
+import { Icon, Pill } from "./ui";
 
 type Health = { status: string; env: string; live_trading_enabled: boolean };
 type Me = { id: string; email: string; role: string };
@@ -30,7 +31,6 @@ type ChainRow = { strike: number; side: "CE" | "PE"; ltp: number | null; bid: nu
 type ChainMeta = { forward: number; forward_source: string; atm_strike: number; atm_iv: number | null;
   t_years: number; computed: number; failed: number; source: string; broker_compare: { n: number; iv_pts?: number } };
 
-const card = { background: "#171a21", borderRadius: 8, padding: 16, marginBottom: 16 } as const;
 const fmt = (n: number | null | undefined, d = 2) => (n == null ? "–" : n.toLocaleString("en-IN", { maximumFractionDigits: d }));
 const age = (iso?: string | null) => (iso ? `${Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))}s ago` : "never");
 
@@ -40,7 +40,7 @@ function Quote({ label, t }: { label: string; t?: TickRow }) {
     <div style={{ flex: 1, minWidth: 160 }}>
       <div style={{ opacity: 0.6, fontSize: 12 }}>{label}</div>
       <div style={{ fontSize: 22, fontWeight: 600 }}>{fmt(t?.ltp)}</div>
-      <div style={{ fontSize: 12, color: chg == null ? "#aaa" : chg >= 0 ? "#4ade80" : "#f87171" }}>
+      <div style={{ fontSize: 12, color: chg == null ? "var(--text-2)" : chg >= 0 ? "var(--good)" : "var(--bad)" }}>
         {chg == null ? "" : `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`}
       </div>
       <div style={{ fontSize: 11, opacity: 0.5 }}>{t ? `${t.source} · ${age(t.ts)}` : "no data"}</div>
@@ -72,20 +72,20 @@ function Market() {
 
   return (
     <>
-      <div style={{ ...card, borderLeft: `4px solid ${!h ? "#888" : h.entries_blocked ? "#f87171" : "#4ade80"}` }}>
+      <div className="card" style={{ borderLeft: `4px solid ${!h ? "var(--text-muted)" : h.entries_blocked ? "var(--bad)" : "var(--good)"}` }}>
         <b>Market data</b>{" "}
         {!status?.worker_running ? "worker not running" :
           `${h!.broker} · market ${h!.market_open ? "open" : "closed"} · heartbeat ${age(h!.heartbeat_at)} · ` +
           (h!.entries_blocked ? "NEW ENTRIES BLOCKED" : "data OK")}
-        {h?.broker === "mock" && <div style={{ color: "#fbbf24", fontSize: 12 }}>Synthetic mock data, not real prices</div>}
+        {h?.broker === "mock" && <div style={{ color: "var(--warn)", fontSize: 12 }}>Synthetic mock data, not real prices</div>}
         {status?.issues.slice(0, 6).map((i, n) => (
-          <div key={n} style={{ fontSize: 12, color: i.severity === "critical" ? "#f87171" : "#fbbf24" }}>
+          <div key={n} style={{ fontSize: 12, color: i.severity === "critical" ? "var(--bad)" : "var(--warn)" }}>
             {i.severity} · {i.kind} {i.token ?? ""} · {i.detail}
           </div>
         ))}
       </div>
 
-      <div style={{ ...card, display: "flex", gap: 16, flexWrap: "wrap" }}>
+      <div className="card" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
         <Quote label="NIFTY 50" t={ov?.nifty} />
         <Quote label="NIFTY FUT" t={ov?.future} />
         <Quote label="INDIA VIX" t={ov?.vix} />
@@ -101,7 +101,7 @@ function Market() {
       <MtfTable />
       <AnalysisPanel />
 
-      <div style={{ ...card, overflowX: "auto" }}>
+      <div className="card" style={{ overflowX: "auto" }}>
         <b>Option chain</b>{" "}
         {meta && <span style={{ fontSize: 12, opacity: 0.8 }}>
           forward {fmt(meta.forward)} ({meta.forward_source}) · ATM IV {fmt(meta.atm_iv, 1)}% ·{" "}
@@ -120,7 +120,7 @@ function Market() {
               const c = get(k, "CE"), p = get(k, "PE");
               const atm = k === ov?.universe?.atm;
               return (
-                <tr key={k} style={{ background: atm ? "#26303f" : undefined }}>
+                <tr key={k} style={{ background: atm ? "var(--accent-soft)" : undefined }}>
                   <td>{fmt(c?.oi, 0)}</td><td>{fmt(c?.oi_change, 0)}</td><td>{fmt(c?.volume, 0)}</td>
                   <td>{fmt(c?.vega)}</td><td>{fmt(c?.theta)}</td><td>{fmt(c?.gamma, 4)}</td>
                   <td>{fmt(c?.iv, 1)}</td><td>{fmt(c?.delta)}</td>
@@ -141,29 +141,35 @@ function Market() {
   );
 }
 
-const PAGES: [string, string, (role: string) => boolean][] = [
-  ["dashboard", "Dashboard", () => true], ["trades", "Trades", () => true], ["performance", "Performance", () => true],
-  ["backtest", "Backtesting", () => true], ["reports", "Reports", () => true],
-  ["alerts", "Alerts", () => true], ["config", "Configuration", () => true], ["users", "Users", r => r === "admin"],
-  ["audit", "Audit log", r => r === "admin"], ["account", "Account", () => true],
+type Page = { id: string; label: string; group: string; sub: string; icon: keyof typeof Icon; allow: (role: string) => boolean };
+const PAGES: Page[] = [
+  { id: "dashboard", label: "Dashboard", group: "Trading", sub: "Live market, decision engine and paper positions", icon: "dashboard", allow: () => true },
+  { id: "trades", label: "Trades", group: "Trading", sub: "Every paper trade with its orders and events", icon: "trades", allow: () => true },
+  { id: "performance", label: "Performance", group: "Trading", sub: "Equity curve, win rate and breakdowns", icon: "performance", allow: () => true },
+  { id: "backtest", label: "Backtesting", group: "Research", sub: "Replay the strategy over history, minute by minute", icon: "backtest", allow: () => true },
+  { id: "reports", label: "Reports", group: "Research", sub: "Reports with PDF, Excel and CSV export", icon: "reports", allow: () => true },
+  { id: "alerts", label: "Alerts", group: "System", sub: "Alert history, preferences and Telegram/email delivery", icon: "alerts", allow: () => true },
+  { id: "config", label: "Configuration", group: "System", sub: "Versioned strategy weights, thresholds and risk limits", icon: "config", allow: () => true },
+  { id: "users", label: "Users", group: "System", sub: "Accounts, roles and sessions", icon: "users", allow: r => r === "admin" },
+  { id: "audit", label: "Audit log", group: "System", sub: "Who changed what, and when", icon: "audit", allow: r => r === "admin" },
+  { id: "account", label: "Account", group: "System", sub: "Password and sessions", icon: "account", allow: () => true },
 ];
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [me, setMe] = useState<Me | null>(null);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(location.hash.slice(1) || "dashboard");
 
-  const loadUser = () => api<Me>("/api/auth/me").then(setMe).catch(() => setMe(null));
+  const loadUser = () => api<Me>("/api/auth/me").then(setMe).catch(() => setMe(null)).finally(() => setChecked(true));
 
   useEffect(() => {
-    const ping = () => api<Health>("/api/health").then(h => { setHealth(h); setError(e => e.startsWith("API unreachable") ? "" : e); })
-      .catch(() => { setHealth(null); setError("API unreachable, retrying…"); });
+    const ping = () => api<Health>("/api/health").then(h => { setHealth(h); setError(e => e.startsWith("Server unreachable") ? "" : e); })
+      .catch(() => { setHealth(null); setError("Server unreachable, retrying…"); });
     ping();
     const hid = setInterval(ping, 10000);
-    loadUser();
+    if (localStorage.getItem("token")) loadUser(); else setChecked(true);
     const expired = () => { setMe(null); setError("Your session ended (signed out, or your access changed). Please sign in again."); };
     const nav = () => setPage(location.hash.slice(1) || "dashboard");
     window.addEventListener("auth-expired", expired);
@@ -171,70 +177,176 @@ export default function App() {
     return () => { clearInterval(hid); window.removeEventListener("auth-expired", expired); window.removeEventListener("hashchange", nav); };
   }, []);
 
-  async function login(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    const res = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: email, password }) });
-    if (!res.ok) return setError("Login failed");
-    localStorage.setItem("token", (await res.json()).access_token);
-    setPassword("");
-    loadUser();
-  }
   const setToken = (t: string | null) => {
     if (t) localStorage.setItem("token", t); else { localStorage.removeItem("token"); setMe(null); }
   };
+  if (!checked) return null;
+  if (!me) return <SignIn health={health} error={error} setError={setError} onSignedIn={loadUser} />;
+  return <Shell me={me} page={page} health={health} error={error} setToken={setToken} />;
+}
 
+function Sparkline() {
+  // decorative price path for the sign-in panel
+  const pts = [62, 58, 64, 55, 57, 49, 52, 44, 47, 41, 45, 36, 39, 33, 37, 29, 31, 24, 28, 20, 23, 17, 19, 12];
+  const d = pts.map((y, i) => `${i ? "L" : "M"}${(i / (pts.length - 1)) * 100},${y}`).join(" ");
   return (
-    <main style={{ maxWidth: 1400, margin: "0 auto", padding: 24 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <h1 style={{ margin: 0, fontSize: 22 }}>PATWA TOLI A+ ULTRA</h1>
-        <div style={{ fontSize: 13, opacity: 0.8 }}>
-          {health ? `${health.status} · ${health.env} · PAPER ONLY` : "connecting…"}
-          {me && <> · {me.email} ({me.role}){" "}
-            <button onClick={() => setToken(null)}>Logout</button></>}
-        </div>
-      </div>
-      {error && <div style={{ ...card, color: "#ff6b6b" }}>{error}</div>}
-      {!me ? (
-        <form onSubmit={login} style={card}>
-          <b>Sign in</b><br /><br />
-          <input placeholder="email" value={email} onChange={e => setEmail(e.target.value)} />{" "}
-          <input placeholder="password" type="password" value={password} onChange={e => setPassword(e.target.value)} />{" "}
-          <button>Login</button>
-        </form>
-      ) : <Shell me={me} page={page} setToken={setToken} />}
-    </main>
+    <svg className="auth-chart" viewBox="0 0 100 70" preserveAspectRatio="none">
+      <defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#4c8dff" stopOpacity=".35" /><stop offset="1" stopColor="#4c8dff" stopOpacity="0" /></linearGradient></defs>
+      <path d={`${d} L100,70 L0,70 Z`} fill="url(#sg)" />
+      <path d={d} fill="none" stroke="#6ea4ff" strokeWidth=".6" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 
-function Shell({ me, page, setToken }: { me: Me; page: string; setToken: (t: string | null) => void }) {
-  const alerts = useAlerts();
-  const allowed = PAGES.filter(p => p[2](me.role));
-  const current = allowed.some(p => p[0] === page) ? page : "dashboard";
-  useEffect(() => { if (current === "alerts") alerts.markSeen(); }, [current, alerts.items.length]);
-  const canOperate = me.role === "admin" || me.role === "operator";
+function SignIn({ health, error, setError, onSignedIn }: { health: Health | null; error: string;
+  setError: (e: string) => void; onSignedIn: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    setError(""); setBusy(true);
+    try {
+      const res = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: email, password }) });
+      if (!res.ok) { setError(res.status === 429 ? "Too many attempts. Wait a minute and try again." : "Incorrect email or password."); return; }
+      localStorage.setItem("token", (await res.json()).access_token);
+      setPassword("");
+      onSignedIn();
+    } catch {
+      setError("Server unreachable. Check that the backend is running.");
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="auth">
+      <div className="auth-hero">
+        <div className="brand" style={{ padding: 0 }}>
+          <div className="brand-mark">PT</div>
+          <div><div className="brand-name">PATWA TOLI A+ ULTRA</div><div className="brand-sub">NIFTY options intelligence</div></div>
+        </div>
+        <h1>Trade the setup,<br />not the noise.</h1>
+        <p>Ten-parameter NIFTY analysis, graded setups and disciplined paper execution, with every decision explained and replayable.</p>
+        <div className="auth-features">
+          <div className="auth-feature">{Icon.bolt}<div><b>A+ setup detection</b>Bullish and bearish scores across 3/5/10-minute timeframes, with no-trade filters.</div></div>
+          <div className="auth-feature">{Icon.shield}<div><b>Risk first</b>Position sizing, daily loss limit, cooldowns and a kill switch on every entry.</div></div>
+          <div className="auth-feature">{Icon.chart}<div><b>Proof, not promises</b>Backtests, follow-through stats and full decision replay.</div></div>
+        </div>
+        <Sparkline />
+        <div className="auth-foot">Paper trading only. Live order placement is disabled in this release.</div>
+      </div>
+      <div className="auth-panel">
+        <form className="auth-card" onSubmit={login}>
+          <h2>Sign in</h2>
+          <div className="muted" style={{ fontSize: 13.5 }}>Use the account your administrator gave you.</div>
+          <label className="field"><span className="field-label">Email</span>
+            <input type="email" autoComplete="username" autoFocus required value={email} onChange={e => setEmail(e.target.value)}
+              placeholder="you@company.com" /></label>
+          <label className="field"><span className="field-label">Password</span>
+            <span className="pw-wrap" style={{ display: "block" }}>
+              <input type={show ? "text" : "password"} autoComplete="current-password" required value={password}
+                onChange={e => setPassword(e.target.value)} placeholder="••••••••" style={{ paddingRight: 64 }} />
+              <button type="button" className="btn-ghost pw-toggle" onClick={() => setShow(!show)}>{show ? "Hide" : "Show"}</button>
+            </span></label>
+          {error && <div className="alert alert-bad">{error}</div>}
+          <button className="btn-primary auth-submit" disabled={busy || !email || !password}>
+            {busy && <span className="spinner" />}{busy ? "Signing in…" : "Sign in"}</button>
+          <div style={{ marginTop: 22, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Pill tone={health ? "good" : "bad"} dot>{health ? "Server online" : "Server offline"}</Pill>
+            {health && <Pill>{health.env}</Pill>}
+            <Pill tone="warn">Paper only</Pill>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function SessionPill() {
+  const [s, setS] = useState<{ open: boolean; broker: string; blocked: boolean } | null>(null);
+  useEffect(() => {
+    const load = () => api<MarketStatus>("/api/market/status").then(m => setS(m.health ? {
+      open: m.health.market_open, broker: m.health.broker, blocked: m.health.entries_blocked } : null)).catch(() => {});
+    load();
+    const id = setInterval(load, 5000);
+    return () => clearInterval(id);
+  }, []);
+  if (!s) return <Pill tone="bad" dot>Market data offline</Pill>;
   return <>
-    <StatusBar />
-    <nav style={{ display: "flex", gap: 4, marginBottom: 16, flexWrap: "wrap", borderBottom: "1px solid #2a2f3a" }}>
-      {allowed.map(([id, label]) => <a key={id} href={`#${id}`} style={{ padding: "8px 14px", color: "#e6e6e6",
-        textDecoration: "none", borderBottom: current === id ? "2px solid #60a5fa" : "2px solid transparent",
-        opacity: current === id ? 1 : 0.7 }}>{label}{id === "alerts" && alerts.unread > 0 &&
-          <span style={{ marginLeft: 6, background: "#b91c1c", borderRadius: 9, padding: "0 6px", fontSize: 11 }}>{alerts.unread}</span>}</a>)}
-    </nav>
-    {current === "dashboard" && <>
-      <TradingPanel canOperate={canOperate} />
-      <DecisionPanel />
-      <Market />
-    </>}
-    {current === "trades" && <TradesPage />}
-    {current === "performance" && <PerformancePage />}
-    {current === "backtest" && <BacktestPage canRun={canOperate} isAdmin={me.role === "admin"} />}
-    {current === "reports" && <ReportsPage />}
-    {current === "alerts" && <><AlertsPage items={alerts.items} canEdit={canOperate} /><NotificationsPanel isAdmin={me.role === "admin"} /></>}
-    {current === "config" && <ConfigPage isAdmin={me.role === "admin"} />}
-    {current === "users" && <UsersPage meId={me.id} />}
-    {current === "audit" && <AuditPage />}
-    {current === "account" && <AccountPage email={me.email} onToken={setToken} />}
-    <Toasts toasts={alerts.toasts} dismiss={alerts.dismiss} />
+    <Pill tone={s.open ? "good" : undefined} dot live={s.open}>{s.open ? "Market open" : "Market closed"}</Pill>
+    {s.blocked && <Pill tone="bad" dot>Entries blocked</Pill>}
+    {s.broker === "mock" && <Pill tone="warn">Mock data</Pill>}
   </>;
+}
+
+function Shell({ me, page, health, error, setToken }: { me: Me; page: string; health: Health | null; error: string;
+  setToken: (t: string | null) => void }) {
+  const alerts = useAlerts();
+  const allowed = PAGES.filter(p => p.allow(me.role));
+  const cur = allowed.find(p => p.id === page) ?? allowed[0];
+  const current = cur.id;
+  useEffect(() => { if (current === "alerts") alerts.markSeen(); }, [current, alerts.items.length]);
+  useEffect(() => { document.title = `${cur.label} · PATWA TOLI`; }, [cur.label]);
+  const canOperate = me.role === "admin" || me.role === "operator";
+  const groups = [...new Set(allowed.map(p => p.group))];
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">PT</div>
+          <div><div className="brand-name">PATWA TOLI</div><div className="brand-sub">A+ ULTRA · NIFTY options</div></div>
+        </div>
+        {groups.map(g => <div className="nav-group" key={g}>
+          <div className="nav-label">{g}</div>
+          {allowed.filter(p => p.group === g).map(p =>
+            <a key={p.id} href={`#${p.id}`} className={`nav-item${current === p.id ? " active" : ""}`}>
+              {Icon[p.icon]}{p.label}
+              {p.id === "alerts" && alerts.unread > 0 && <span className="nav-badge">{alerts.unread}</span>}
+            </a>)}
+        </div>)}
+        <div className="sidebar-foot">
+          <div className="user-chip">
+            <div className="avatar">{me.email.slice(0, 2).toUpperCase()}</div>
+            <div className="user-meta"><div className="user-email" title={me.email}>{me.email}</div>
+              <div className="user-role">{me.role}</div></div>
+            <button className="btn-ghost" title="Sign out" onClick={() => setToken(null)}
+              style={{ padding: 6, display: "grid", placeItems: "center" }}>
+              <span style={{ width: 17, height: 17, display: "block" }}>{Icon.logout}</span></button>
+          </div>
+        </div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <div>
+            <h1 className="page-title">{cur.label}</h1>
+            <div className="page-sub">{cur.sub}</div>
+          </div>
+          <div className="topbar-right">
+            <SessionPill />
+            <Pill tone="warn">PAPER</Pill>
+            {health && health.env !== "paper" && <Pill>{health.env}</Pill>}
+          </div>
+        </header>
+        <div className="content">
+          {error && <div className="alert alert-bad" style={{ marginTop: 0, marginBottom: 16 }}>{error}</div>}
+          <StatusBar />
+          {current === "dashboard" && <>
+            <TradingPanel canOperate={canOperate} />
+            <DecisionPanel />
+            <Market />
+          </>}
+          {current === "trades" && <TradesPage />}
+          {current === "performance" && <PerformancePage />}
+          {current === "backtest" && <BacktestPage canRun={canOperate} isAdmin={me.role === "admin"} />}
+          {current === "reports" && <ReportsPage />}
+          {current === "alerts" && <><AlertsPage items={alerts.items} canEdit={canOperate} /><NotificationsPanel isAdmin={me.role === "admin"} /></>}
+          {current === "config" && <ConfigPage isAdmin={me.role === "admin"} />}
+          {current === "users" && <UsersPage meId={me.id} />}
+          {current === "audit" && <AuditPage />}
+          {current === "account" && <AccountPage email={me.email} onToken={setToken} />}
+        </div>
+      </div>
+      <Toasts toasts={alerts.toasts} dismiss={alerts.dismiss} />
+    </div>
+  );
 }

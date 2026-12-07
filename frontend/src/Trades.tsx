@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { BAD, GOOD, Pnl, btn, card, inr, istDT, mins, num, table, td, th } from "./ui";
+import { BAD, GOOD, Pnl, btn, inr, istDT, mins, num, table, td, th } from "./ui";
 
 type Trade = { id: string; status: string; symbol: string; direction: string; initial_qty: number; qty_open: number;
   entry_price: number; entry_ts: string; stop_loss: number; initial_stop: number; target1: number; target2: number;
@@ -19,7 +19,7 @@ function TradeDetail({ id, close }: { id: string; close: () => void }) {
   return (
     <div onClick={close} style={{ position: "fixed", inset: 0, background: "#000a", display: "flex",
       justifyContent: "center", alignItems: "flex-start", padding: 40, overflow: "auto", zIndex: 5 }}>
-      <div onClick={e => e.stopPropagation()} style={{ ...card, maxWidth: 1000, width: "100%" }}>
+      <div onClick={e => e.stopPropagation()} className="card" style={{ maxWidth: 1000, width: "100%" }}>
         {!d ? "Loading…" : <>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <div><b style={{ fontSize: 18 }}>{d.symbol}</b> · BUY {d.direction} · {d.status}
@@ -43,7 +43,7 @@ function TradeDetail({ id, close }: { id: string; close: () => void }) {
               <td style={td}>{num(o.quote?.bid)} / {num(o.quote?.ask)}</td><td style={td}>{num(o.slippage)}</td>
               <td style={td}>{num(o.costs?.total)}</td></tr>)}</tbody></table>
           <b style={{ display: "block", marginTop: 12 }}>Timeline</b>
-          {d.events.map((e, i) => <div key={i} style={{ fontSize: 12, padding: "3px 0", borderBottom: "1px solid #1f232c" }}>
+          {d.events.map((e, i) => <div key={i} style={{ fontSize: 12, padding: "3px 0", borderBottom: "1px solid var(--border)" }}>
             <span style={{ opacity: 0.6 }}>{istDT(e.ts)}</span> <b>{e.event}</b>{" "}
             <span style={{ opacity: 0.8 }}>{Object.entries(e.detail).filter(([, v]) => v !== null && v !== "")
               .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}</span></div>)}
@@ -70,7 +70,7 @@ export function TradesPage() {
     return () => clearInterval(id);
   }, [status]);
   return (
-    <div style={{ ...card, overflowX: "auto" }}>
+    <div className="card" style={{ overflowX: "auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
         <b>Paper trades</b>
         <select style={btn} value={status} onChange={e => setStatus(e.target.value)}>

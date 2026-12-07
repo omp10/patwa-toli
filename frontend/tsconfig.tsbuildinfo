@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx"],"version":"5.9.3"}
+{"root":["./src/alerts.tsx","./src/analysis.tsx","./src/app.tsx","./src/backtest.tsx","./src/chart.tsx","./src/config.tsx","./src/decision.tsx","./src/notify.tsx","./src/performance.tsx","./src/reports.tsx","./src/statusbar.tsx","./src/trades.tsx","./src/trading.tsx","./src/users.tsx","./src/api.ts","./src/main.tsx","./src/ui.tsx"],"version":"5.9.3"}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
-import { BAD, GOOD, WARN, btn, card, input, istDT, table, td, th } from "./ui";
+import { BAD, GOOD, WARN, btn, input, istDT, table, td, th } from "./ui";
 
 type Cfg = Record<string, unknown>;
 type Change = { path: string; old: unknown; new: unknown };
@@ -51,7 +51,7 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
     api<Version[]>("/api/config/versions").then(setVersions).catch(() => {});
   };
   useEffect(load, []);
-  if (!draft || !base) return <div style={card}>Loading configuration…</div>;
+  if (!draft || !base) return <div className="card">Loading configuration…</div>;
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const done = (r: { version: string; restart_required: string[] }) => {
     setMsg([GOOD, `Saved as ${r.version}. Analysis and trading picked it up immediately.` +
@@ -65,7 +65,7 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
       .catch(e => setMsg([BAD, String(e)]));
   const sections = Object.keys(draft).filter(k => typeof draft[k] === "object" && !k.startsWith("_"));
   return <>
-    <div style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+    <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
       <div><b>Strategy configuration</b> · active version <b>{String(base.version)}</b>
         <div style={{ fontSize: 12, opacity: 0.6 }}>{isAdmin ? "Edits create a new version; the change, your note and the old/new values are audited."
           : "Read-only: only administrators can change the configuration."}</div></div>
@@ -75,18 +75,18 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
           { config: draft, note: "preview" }).then(r => setPreview(r.changes)).catch(e => setMsg([BAD, String(e)]))}>Review changes</button>
       </div>}
     </div>
-    {msg && <div style={{ ...card, color: msg[0] }}>{msg[1]}</div>}
-    {preview && <div style={{ ...card, borderLeft: `4px solid ${WARN}` }}>
+    {msg && <div className="card" style={{ color: msg[0] }}>{msg[1]}</div>}
+    {preview && <div className="card" style={{ borderLeft: `4px solid ${WARN}` }}>
       <b>{preview.length} change(s)</b>
       <table style={table}><thead><tr><th style={th}>Setting</th><th style={th}>Current</th><th style={th}>New</th></tr></thead>
         <tbody>{preview.map(c => <tr key={c.path}><td style={{ ...td, fontFamily: "monospace" }}>{c.path}</td>
           <td style={td}>{show(c.old)}</td><td style={td}>{show(c.new)}</td></tr>)}</tbody></table>
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <input style={{ ...input, flex: 1 }} placeholder="Reason for this change (required)" value={note} onChange={e => setNote(e.target.value)} />
-        <button style={{ ...btn, background: "#1d4ed8" }} disabled={note.trim().length < 3 || !preview.length} onClick={save}>Save new version</button>
+        <button style={{ ...btn, background: "var(--accent)" }} disabled={note.trim().length < 3 || !preview.length} onClick={save}>Save new version</button>
       </div>
     </div>}
-    {sections.map(sec => <div key={sec} style={card}>
+    {sections.map(sec => <div key={sec} className="card">
       <div onClick={() => setOpenSec(openSec === sec ? "" : sec)} style={{ cursor: "pointer", display: "flex", justifyContent: "space-between" }}>
         <b>{sec}</b><span style={{ opacity: 0.6 }}>
           {leaves(draft[sec], [sec]).filter(([p, v]) => JSON.stringify(v) !== JSON.stringify(get(base, p))).length || ""} {openSec === sec ? "▾" : "▸"}</span></div>
@@ -94,7 +94,7 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
         <Field key={p.join(".")} path={p} value={v} base={get(base, p)} edit={isAdmin}
           onChange={(path, val) => { setDraft(d => setIn(d!, path, val)); setPreview(null); }} />)}</tbody></table>}
     </div>)}
-    <div style={card}>
+    <div className="card">
       <b>Version history</b>
       <table style={table}><thead><tr>{["#", "When", "Version", "Source", "By", "Note", "Changes", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{versions.map((v, i) => <tr key={v.id}>

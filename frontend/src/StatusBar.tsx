@@ -11,9 +11,9 @@ type St = { day_pnl?: number; open_positions: unknown[]; kill_switch: { active: 
 const COND: Record<string, string> = { BULLISH: GOOD, BEARISH: BAD, NEUTRAL: WARN, NO_TRADE: MUTED };
 
 function Item({ label, children, color }: { label: string; children: React.ReactNode; color?: string }) {
-  return <div style={{ padding: "0 12px", borderRight: "1px solid #2a2f3a" }}>
-    <div style={{ fontSize: 11, opacity: 0.55 }}>{label}</div>
-    <div style={{ fontWeight: 600, color }}>{children}</div>
+  return <div className="ticker-item">
+    <div className="ticker-label">{label}</div>
+    <div className="ticker-value" style={{ color }}>{children}</div>
   </div>;
 }
 
@@ -38,14 +38,13 @@ export function StatusBar() {
   }, []);
   const q = (x: T) => {
     const chg = x?.prev_close ? (x.ltp / x.prev_close - 1) * 100 : null;
-    return <>{num(x?.ltp)} {chg != null && <span style={{ fontSize: 12, color: chg >= 0 ? GOOD : BAD }}>
-      {chg >= 0 ? "▲" : "▼"}{Math.abs(chg).toFixed(2)}%</span>}</>;
+    return <><span style={{ fontFamily: "var(--mono)" }}>{num(x?.ltp)}</span>{" "}{chg != null && <span style={{ fontSize: 12, color: chg >= 0 ? GOOD : BAD }}>
+      {chg >= 0 ? "▲" : "▼"} {Math.abs(chg).toFixed(2)}%</span>}</>;
   };
   const h = s?.health;
   const data = !s?.worker_running ? ["DOWN", BAD] : h?.entries_blocked ? ["DEGRADED", BAD] : ["OK", GOOD];
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", rowGap: 8, background: "#12151b", borderRadius: 8,
-      padding: "8px 0", marginBottom: 16, fontSize: 14 }}>
+    <div className="ticker">
       <Item label="NIFTY">{q(ov.nifty)}</Item>
       <Item label="NIFTY FUT">{q(ov.future)}{ov.future && ov.nifty &&
         <span style={{ fontSize: 11, opacity: 0.6 }}> ({(ov.future.ltp - ov.nifty.ltp) >= 0 ? "+" : ""}{num(ov.future.ltp - ov.nifty.ltp, 1)})</span>}</Item>

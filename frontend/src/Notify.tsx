@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
-import { BAD, GOOD, MUTED, btn, card, input, istDT, td, th } from "./ui";
+import { BAD, GOOD, MUTED, btn, input, istDT, td, th } from "./ui";
 
 type ChannelPrefs = { enabled: boolean; min_level: string; types: string[] | null };
 type State = {
@@ -22,14 +22,14 @@ export function NotificationsPanel({ isAdmin }: { isAdmin: boolean }) {
     api<Delivery[]>("/api/notifications/deliveries?limit=30").then(setLog).catch(() => {});
   };
   useEffect(load, []);
-  if (!s) return <div style={card}>Notifications: loading…</div>;
+  if (!s) return <div className="card">Notifications: loading…</div>;
   const save = (body: object) => send<State>("/api/notifications", "PUT", body).then(x => { setS(x); setMsg({ ok: true, text: "Saved" }); })
     .catch(e => setMsg({ ok: false, text: e.message }));
   const act = (p: Promise<Record<string, unknown>>, what: string) => p
     .then(r => { setMsg({ ok: true, text: `${what}: ${JSON.stringify(r)}` }); load(); })
     .catch(e => setMsg({ ok: false, text: e.message }));
   return (
-    <div style={card}>
+    <div className="card">
       <b>Telegram and email notifications</b>
       <div style={{ fontSize: 12, color: MUTED, margin: "4px 0 10px" }}>
         Bot token, chat ids, SMTP server and recipients come from the server's .env file and are never shown here.
