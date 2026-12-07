@@ -1,0 +1,119 @@
+# Production: docker compose -f docker-compose.prod.yml up -d --build
+# Differences from the development file: code is baked into images (no source mounts, no auto-reload),
+# only Caddy is reachable from outside (HTTPS on 80/443), Redis keeps its state on disk, logs rotate,
+# a nightly database backup runs, and the backend refuses to start with development secrets.
+name: patwa-toli-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-app: &app
+  image: patwa-toli-app:prod
+  env_file: .env
+  environment: &app-env
+    APP_ENV: paper
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?set POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    CORS_ORIGINS: ""
+  restart: unless-stopped
+  logging: *logging
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER}"]   # TCP: not ready during first-start init
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]   # kill switch and state survive restarts
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *app
+    build: { context: ./backend, dockerfile: Dockerfile.prod }
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  backend:
+    <<: *app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 15s
+      retries: 5
+
+  marketdata:
+    <<: *app
+    command: ["python", "-m", "app.workers.marketdata"]
+    volumes: ["mdcache:/tmp/patwa-cache"]
+  candles:
+    <<: *app
+    command: ["python", "-m", "app.workers.candles"]
+  analysis:
+    <<: *app
+    command: ["python", "-m", "app.workers.analysis"]
+  trader:
+    <<: *app
+    command: ["python", "-m", "app.workers.trader"]
+  notifier:
+    <<: *app
+    command: ["python", "-m", "app.workers.notifier"]
+  backtest:
+    <<: *app
+    command: ["python", "-m", "app.workers.backtest"]
+
+  web:
+    build: { context: ./frontend, dockerfile: Dockerfile.prod }
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: [caddydata:/data, caddyconfig:/config]
+    depends_on: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: timescale/timescaledb:latest-pg16      # same pg_dump version as the server
+    entrypoint: ["sh", "/infra/backup.sh"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+      BACKUP_AT: ${BACKUP_AT:-02:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: Asia/Kolkata
+    volumes: ["./backups:/backups", "./infra:/infra:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
+  mdcache:
+  caddydata:
+  caddyconfig:

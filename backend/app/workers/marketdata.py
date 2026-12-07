@@ -2,10 +2,10 @@
 import asyncio
 import logging
 
-from redis.asyncio import Redis
 
 from app.brokers.registry import make_adapter
 from app.core.config import get_settings
+from app.core.redis import connect
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.marketdata.service import MarketDataService
@@ -20,7 +20,7 @@ async def main() -> None:
     await init_db()
     g = (await active_config(SessionLocal))[1].greeks
     svc = MarketDataService(
-        make_adapter(s), MarketStore(Redis.from_url(s.redis_url), SessionLocal),
+        make_adapter(s), MarketStore(connect(s.redis_url), SessionLocal),
         DataValidator(stale_after_s=s.stale_after_seconds),
         strikes_each_side=s.strikes_each_side, chain_every_s=s.chain_snapshot_seconds,
         backfill_days=s.backfill_days,

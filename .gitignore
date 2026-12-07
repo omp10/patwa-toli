@@ -6,6 +6,7 @@ __pycache__/
 node_modules/
 .next/
 *.log
-test.db
+test.db*
 *.egg-info/
 dist/
+backups/

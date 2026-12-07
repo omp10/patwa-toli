@@ -14,7 +14,6 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from redis.asyncio import Redis
 
 from app.brokers.base import Instrument, MarketDataAdapter, Tick
 from app.marketdata.clock import IST, is_market_open
@@ -255,6 +254,7 @@ def print_result(res: dict) -> None:
 async def _main(a) -> int:
     from app.brokers.registry import make_adapter
     from app.core.config import get_settings
+    from app.core.redis import connect
     s = get_settings()
     try:
         adapter = make_adapter(s)
@@ -264,7 +264,7 @@ async def _main(a) -> int:
     res = await run_checks(adapter, a.stream_seconds, a.strikes, force_stream=a.force_stream)
     print_result(res)
     try:
-        await Redis.from_url(s.redis_url).set(RESULT_KEY, json.dumps(res))
+        await connect(s.redis_url).set(RESULT_KEY, json.dumps(res))
     except Exception as e:  # noqa: BLE001
         print(f"(could not save the result to Redis: {e})")
     return {"pass": 0, "warn": 0, "fail": 1}[res["verdict"]]

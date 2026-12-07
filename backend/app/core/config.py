@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     jwt_secret: str = "change-me"
     jwt_expire_minutes: int = 480
+    cors_origins: str = "http://localhost:3000"     # comma-separated; same-origin production needs none
 
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
@@ -46,6 +47,21 @@ class Settings(BaseSettings):
         # SOW 16.4: live order placement stays disabled in the initial release,
         # regardless of any environment variable.
         return False
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Settings that are fine on a laptop but must not reach a server (APP_ENV=paper)."""
+    if s.app_env != "paper":
+        return []
+    out = []
+    if len(s.jwt_secret) < 32 or "change-me" in s.jwt_secret:
+        out.append("JWT_SECRET must be a random string of at least 32 characters")
+    pw = s.bootstrap_admin_password or ""
+    if pw and (len(pw) < 12 or "change-me" in pw):
+        out.append("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters (or empty once the admin exists)")
+    if ":patwa_dev@" in s.database_url:
+        out.append("POSTGRES_PASSWORD is still the development default")
+    return out
 
 
 @lru_cache
