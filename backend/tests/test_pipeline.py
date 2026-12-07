@@ -64,11 +64,11 @@ async def test_candle_service_builds_candles_from_mock_feed(store):
     from app.indicators.engine import IndicatorParams
     from app.marketdata.clock import IST
 
-    md = MarketDataService(MockAdapter(), store, DataValidator(stale_after_s=60), backfill_days=3,
+    md = MarketDataService(MockAdapter(), store, DataValidator(stale_after_s=60), backfill_days=7,
                            market_open=lambda: True)
     await md.bootstrap()
     await md.backfill()
-    cs = CandleService(store.r, SessionLocal, IndicatorParams(), warmup_days=3)
+    cs = CandleService(store.r, SessionLocal, IndicatorParams(), warmup_days=7)
     assert await cs.load_universe()
     nifty = next(t for t in cs.by_token.values() if t.key == "nifty")
     assert nifty.engines["10m"].last is not None and nifty.engines["10m"].last.ready
@@ -112,7 +112,7 @@ async def test_analysis_service_end_to_end(store):
     from app.indicators.engine import IndicatorParams
     from app.strategy.config import load_strategy_config
 
-    md = MarketDataService(MockAdapter(), store, DataValidator(stale_after_s=60), backfill_days=3,
+    md = MarketDataService(MockAdapter(), store, DataValidator(stale_after_s=60), backfill_days=7,
                            market_open=lambda: True)
     await md.bootstrap()
     await md.backfill()
@@ -120,7 +120,7 @@ async def test_analysis_service_end_to_end(store):
     snap = await md.adapter.snapshot(md.universe.streamed)
     for t in snap:
         await md.on_tick(t)
-    cs = CandleService(store.r, SessionLocal, IndicatorParams(), warmup_days=3)
+    cs = CandleService(store.r, SessionLocal, IndicatorParams(), warmup_days=7)
     await cs.load_universe()
     await cs.publish([(t, tf, e.last) for t in cs.by_token.values() for tf, e in t.engines.items() if e.last])
 
