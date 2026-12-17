@@ -10,11 +10,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.alerts.service import Alerts
-from app.analysis.service import DECISION_CHANNEL
+from app.analysis.service import DECISION_GROUP, DECISION_STREAM, ensure_decision_group
 from app.db.models import AuditLog, PaperOrder, PaperTrade, RiskEvent, TradeEvent
 from app.marketdata.clock import IST
 from app.monitoring.latency import ms_since, record
@@ -35,6 +36,7 @@ BLOCK_ALERTS = {"max_positions": "max_positions", "duplicate_contract": "duplica
                 "duplicate_direction": "duplicate_blocked", "capital": "insufficient_capital"}
 KILL_KEY = "risk:kill_switch"            # {"active", "reason", "by", "ts", "auto"}
 COMMANDS_KEY = "trader:commands"         # list of {"cmd": "close", "trade_id", "user_id"}
+DECISION_CONSUMER = "trader-1"           # fixed, so a restarted trader re-reads its own unacknowledged entries
 
 
 async def record_kill_switch(r: Redis, sessions: async_sessionmaker[AsyncSession], active: bool, reason: str,
@@ -60,6 +62,19 @@ async def record_kill_switch(r: Redis, sessions: async_sessionmaker[AsyncSession
 
 def _utc(ts: datetime) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+
+
+def _stream_entries(resp) -> list:
+    """XREADGROUP reply as [(id, fields)]: RESP2 gives [[stream, entries]], RESP3 {stream: entries}
+    (some redis-py versions wrap entries in one more list)."""
+    if not resp:
+        return []
+    out = []
+    for es in (resp.values() if isinstance(resp, dict) else (r[1] for r in resp)):
+        if len(es) == 1 and isinstance(es[0], list) and (not es[0] or isinstance(es[0][0], (list, tuple))):
+            es = es[0]
+        out.extend(es)
+    return out
 
 
 class TraderService:
@@ -138,8 +153,9 @@ class TraderService:
             await s.commit()
 
     # ---- entries -------------------------------------------------------------
-    async def on_decision(self, d: dict, decision_id: str | None = None) -> str | None:
-        """Returns the new trade id, if any."""
+    async def on_decision(self, d: dict, decision_id: str | None = None,
+                          queued_at: datetime | None = None) -> str | None:
+        """Returns the new trade id, if any. queued_at is when the decision entered the stream."""
         async with self.lock:
             for p in list(self.positions.values()):
                 act = pm.on_decision(p, d, self.cfg.risk)
@@ -147,6 +163,15 @@ class TraderService:
                     await self._exit(p, act.qty, act.reason, act.detail)
             if not d.get("entry_permitted"):
                 return None
+            if queued_at is not None:
+                age = (self.clock() - queued_at).total_seconds()
+                if age > self.cfg.risk.max_decision_age_s:
+                    await self.risk_event("stale_decision", "BLOCKED_ENTRY",
+                                          f"decision waited {age:.0f}s (limit {self.cfg.risk.max_decision_age_s}s)",
+                                          decision_id)
+                    await self.alert("entry_blocked", f"Entry blocked: decision {age:.0f}s old when the trader "
+                                                      f"received it")
+                    return None
             return await self._enter(d, decision_id)
 
     async def _enter(self, d: dict, decision_id: str | None) -> str | None:
@@ -405,19 +430,44 @@ class TraderService:
             s.add(self._order_row(trade_id, decision_id, ts, symbol, side, purpose, qty, fill, q, latency))
             await s.commit()
 
-    # ---- loops ---------------------------------------------------------------
-    async def _decisions(self) -> None:
-        pubsub = self.r.pubsub()
-        await pubsub.subscribe(DECISION_CHANNEL)
-        async for m in pubsub.listen():
-            if m.get("type") != "message":
-                continue
+    # ---- decision stream -----------------------------------------------------
+    async def read_decisions(self, pending: bool, block_ms: int | None = None) -> int:
+        """Handle one batch. pending=True re-reads entries delivered earlier but never acknowledged
+        (the trader died or lost its connection mid-batch). Returns how many entries were read."""
+        resp = await self.r.xreadgroup(DECISION_GROUP, DECISION_CONSUMER, {DECISION_STREAM: "0" if pending else ">"},
+                                       count=50, block=None if pending else block_ms)
+        entries = _stream_entries(resp)
+        for eid, fields in entries:
+            await self._handle_decision(eid, fields)
+        return len(entries)
+
+    async def _handle_decision(self, eid, fields) -> None:
+        eid = eid.decode() if isinstance(eid, bytes) else eid
+        raw = (fields or {}).get("d", (fields or {}).get(b"d"))
+        if raw is not None:   # None: trimmed from the stream while pending
             try:
-                d = json.loads(m["data"])
-                await self.on_decision(d, d.get("id"))
+                d = json.loads(raw)
+                queued_at = datetime.fromtimestamp(int(eid.split("-")[0]) / 1000, timezone.utc)
+                await self.on_decision(d, d.get("id"), queued_at)
             except Exception as e:  # noqa: BLE001
                 log.exception("decision handling failed")
                 await self.alerts.system_error("trader: decision handling", e)
+        await self.r.xack(DECISION_STREAM, DECISION_GROUP, eid)
+
+    # ---- loops ---------------------------------------------------------------
+    async def _decisions(self) -> None:
+        pending = True
+        while True:
+            try:
+                if pending:
+                    await ensure_decision_group(self.r)
+                    pending = await self.read_decisions(pending=True) > 0
+                else:
+                    await self.read_decisions(pending=False, block_ms=5000)
+            except RedisError as e:
+                log.warning("decision stream read failed, retrying: %s", e)
+                pending = True
+                await asyncio.sleep(1)
 
     async def _loop(self) -> None:
         n = 0

@@ -172,6 +172,7 @@ class Risk(BaseModel):
     entry_window: tuple[str, str] = ("09:20", "15:00")
     square_off_time: str = "15:15"
     max_holding_minutes: int = 90
+    max_decision_age_s: int = Field(30, ge=1)              # older queued decisions may still exit, never enter
     exit_on_opposite_signal: bool = True
     exit_on_flags: list[str] = ["vix_abnormal"]
     kill_switch_positions: str = "close_all"

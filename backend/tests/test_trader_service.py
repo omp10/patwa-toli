@@ -10,7 +10,8 @@ from app.db.models import AuditLog, PaperOrder, PaperTrade, RiskEvent, TradeEven
 from app.db.session import SessionLocal
 from app.marketdata.clock import IST
 from app.strategy.config import load_strategy_config
-from app.trading.service import COMMANDS_KEY, KILL_KEY, TraderService
+from app.analysis.service import DECISION_GROUP, DECISION_STREAM, ensure_decision_group
+from app.trading.service import COMMANDS_KEY, DECISION_CONSUMER, KILL_KEY, TraderService
 
 T0 = datetime(2026, 12, 3, 10, 30, tzinfo=IST)
 TOKEN, SYMBOL = "43000", "NIFTY08DEC2624000CE"
@@ -39,14 +40,17 @@ def decision(direction="CALL", permitted=True, condition="BULLISH", trigger="clo
                                    "expiry": "2026-12-08", "strike": 24000, "ask": 100.0}}}
 
 
-@pytest.fixture
-async def svc(fresh_db):
-    r = fakeredis.aioredis.FakeRedis()
+async def make_svc(r) -> TraderService:
     await r.set("md:universe", json.dumps({"options": [{"token": TOKEN, "tick_size": 0.05}]}))
     await r.set("md:health", json.dumps({"entries_blocked": False}))
     await put_quote(r, 99.5, 100.0)
-    yield TraderService(r, SessionLocal, load_strategy_config().model_copy(deep=True), latency=False,
-                        clock=Clock())
+    return TraderService(r, SessionLocal, load_strategy_config().model_copy(deep=True), latency=False,
+                         clock=Clock())
+
+
+@pytest.fixture
+async def svc(fresh_db):
+    yield await make_svc(fakeredis.aioredis.FakeRedis())
 
 
 async def count(model, *where):
@@ -154,3 +158,44 @@ async def test_cooldown_after_three_losses(svc):
     assert await svc.on_decision(decision()) is None
     async with SessionLocal() as s:
         assert "loss_cooldown" in (await s.execute(select(RiskEvent.rule))).scalars().all()
+
+
+async def queue(r, d, at: datetime) -> None:
+    await r.xadd(DECISION_STREAM, {"d": json.dumps(d)}, id=f"{int(at.timestamp() * 1000)}-0")
+
+
+@pytest.mark.parametrize("protocol", [2, 3])
+async def test_decision_stream_replays_unacknowledged_after_restart(fresh_db, protocol):
+    r = fakeredis.aioredis.FakeRedis(protocol=protocol)
+    await ensure_decision_group(r)
+    await queue(r, decision(), T0)
+    # the old trader received it, then died before acknowledging
+    assert await r.xreadgroup(DECISION_GROUP, DECISION_CONSUMER, {DECISION_STREAM: ">"}, count=10)
+
+    svc = await make_svc(r)
+    assert await svc.read_decisions(pending=True) == 1
+    assert await count(PaperTrade, PaperTrade.status == "OPEN") == 1
+    assert await svc.read_decisions(pending=True) == 0          # acknowledged: not replayed again
+    assert (await r.xpending(DECISION_STREAM, DECISION_GROUP))["pending"] == 0
+
+
+async def test_decision_queued_before_trader_reads_is_not_lost(fresh_db):
+    r = fakeredis.aioredis.FakeRedis()
+    await ensure_decision_group(r)                  # the analysis worker created the group first
+    await queue(r, decision(), T0)
+    svc = await make_svc(r)
+    assert await svc.read_decisions(pending=True) == 0
+    assert await svc.read_decisions(pending=False) == 1
+    assert await count(PaperTrade, PaperTrade.status == "OPEN") == 1
+
+
+async def test_stale_decision_may_exit_but_never_enters(svc):
+    await ensure_decision_group(svc.r)
+    tid = await svc.on_decision(decision())
+    old = T0 - timedelta(seconds=svc.cfg.risk.max_decision_age_s + 30)
+    await queue(svc.r, decision("PUT", condition="BEARISH"), old)
+    assert await svc.read_decisions(pending=False) == 1
+    async with SessionLocal() as s:
+        assert (await s.get(PaperTrade, tid)).exit_reason == "opposite_signal"
+        assert "stale_decision" in (await s.execute(select(RiskEvent.rule))).scalars().all()
+    assert await count(PaperTrade) == 1

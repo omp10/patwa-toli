@@ -6,6 +6,7 @@ import logging
 from datetime import datetime
 
 from redis.asyncio import Redis
+from redis.exceptions import ResponseError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.analysis.engine import AnalysisResult, run
@@ -23,7 +24,21 @@ log = logging.getLogger(__name__)
 LATEST_KEY = "analysis:latest"
 UPDATED_CHANNEL = "analysis:updated"
 DECISION_KEY = "decision:latest"
-DECISION_CHANNEL = "decision:new"   # confirmed (candle-close) decisions only; Phase 6 listens here
+# Confirmed (candle-close) decisions only. A stream, not Pub/Sub: entries wait for the trader if it is
+# down or reconnecting, and stay pending until it acknowledges them.
+DECISION_STREAM = "decision:stream"
+DECISION_STREAM_MAXLEN = 500   # a backlog, not history (that is in Postgres); the server's Redis is capped at 96 MB
+DECISION_GROUP = "trader"
+
+
+async def ensure_decision_group(r: Redis) -> None:
+    """Both the analysis worker and the trader call this at startup, so the group exists before the
+    first decision is written, whichever worker starts first."""
+    try:
+        await r.xgroup_create(DECISION_STREAM, DECISION_GROUP, id="$", mkstream=True)
+    except ResponseError as e:
+        if "BUSYGROUP" not in str(e):
+            raise
 
 
 class AnalysisService:
@@ -118,8 +133,9 @@ class AnalysisService:
                     strategy_version=self.cfg.version)
                 s.add(row)
                 await s.commit()
-            await self.r.publish(DECISION_CHANNEL, json.dumps({**json.loads(dec_payload), "id": row.id,
-                                                               "candle_close_at": candle_close_at}))
+            await self.r.xadd(DECISION_STREAM, {"d": json.dumps({**json.loads(dec_payload), "id": row.id,
+                                                                 "candle_close_at": candle_close_at})},
+                              maxlen=DECISION_STREAM_MAXLEN, approximate=True)
             if candle_close_at:
                 await record(self.r, "decision", ms_since(datetime.fromisoformat(candle_close_at)))
             await self._alerts(dec)
@@ -151,4 +167,5 @@ class AnalysisService:
 
     async def run(self) -> None:
         await self.ensure_config_version()
+        await ensure_decision_group(self.r)
         await asyncio.gather(self._on_candles(), self._refresh(), self._config_watch())

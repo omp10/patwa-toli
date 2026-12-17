@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PATWA TOLI A+ ULTRA — System Design</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root {
+    --ink: #17202b; --muted: #5b6675; --line: #d9dee5; --soft: #f4f6f9;
+    --accent: #1f5fbf; --accent-soft: #e8f0fc; --good: #1d7a46; --good-soft: #e6f4ec;
+    --warn: #9a5b00; --warn-soft: #fdf3e1; --bad: #a3262a; --bad-soft: #fbeaea;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: var(--ink);
+         font-size: 10pt; line-height: 1.5; margin: 0; }
+  h1, h2, h3 { line-height: 1.2; margin: 0; }
+  h2 { font-size: 15pt; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); }
+  h3 { font-size: 11pt; margin: 16px 0 6px; }
+  p { margin: 0 0 8px; }
+  ul { margin: 0 0 8px; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.6pt; background: var(--soft);
+         padding: 0 3px; border-radius: 3px; }
+  .section { break-before: page; }
+  .keep { break-inside: avoid; }
+  .num { color: var(--accent); margin-right: 6px; }
+  .lede { color: var(--muted); font-size: 10.5pt; margin-bottom: 12px; }
+
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 8.8pt; }
+  th, td { text-align: left; vertical-align: top; padding: 5px 7px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-weight: 600; border-bottom: 1px solid #c4cbd5; }
+  tr { break-inside: avoid; }
+  td.n { white-space: nowrap; }
+
+  .callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 8px 12px;
+             margin: 10px 0; border-radius: 0 4px 4px 0; break-inside: avoid; }
+  .callout.good { border-color: var(--good); background: var(--good-soft); }
+  .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .callout.bad  { border-color: var(--bad);  background: var(--bad-soft); }
+  .callout b:first-child { display: block; margin-bottom: 2px; }
+
+  .tag { display: inline-block; font-size: 7.6pt; font-weight: 600; padding: 1px 6px; border-radius: 9px;
+         white-space: nowrap; }
+  .t-stream { background: var(--good-soft); color: var(--good); }
+  .t-pubsub { background: var(--accent-soft); color: var(--accent); }
+  .t-list   { background: var(--warn-soft); color: var(--warn); }
+  .t-key    { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; break-inside: avoid; }
+  .card h3 { margin-top: 0; }
+
+  figure { margin: 8px 0 12px; break-inside: avoid; }
+  figcaption { font-size: 8.4pt; color: var(--muted); margin-top: 4px; }
+  svg text { font-family: "Segoe UI", system-ui, Arial, sans-serif; }
+
+  /* cover */
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover .brand { font-size: 9pt; letter-spacing: .18em; color: var(--muted); text-transform: uppercase; }
+  .cover h1 { font-size: 30pt; margin-top: 70mm; }
+  .cover .sub { font-size: 14pt; color: var(--muted); margin-top: 8px; }
+  .cover .rule { width: 60mm; height: 4px; background: var(--accent); margin: 18px 0; }
+  .meta { font-size: 9.5pt; color: var(--muted); }
+  .meta td { border: 0; padding: 2px 12px 2px 0; }
+  .toc { columns: 2; column-gap: 20px; font-size: 9.5pt; padding-left: 18px; margin: 0; }
+</style>
+</head>
+<body>
+
+<!-- ================= COVER ================= -->
+<div class="cover">
+  <div class="brand">Technical document</div>
+  <div>
+    <h1>PATWA TOLI A+ ULTRA</h1>
+    <div class="sub">System design: NIFTY options paper-trading platform</div>
+    <div class="rule"></div>
+    <table class="meta">
+      <tr><td>Version</td><td>1.1, includes the Redis Streams decision path</td></tr>
+      <tr><td>Date</td><td>17 December 2026</td></tr>
+      <tr><td>Code base</td><td><code>main</code> at c88e457 + decision-stream change</td></tr>
+      <tr><td>Mode</td><td>Paper trading only. Live broker orders are hard-disabled.</td></tr>
+    </table>
+  </div>
+  <div>
+    <h3>Contents</h3>
+    <ol class="toc">
+      <li>Overview and goals</li>
+      <li>Architecture at a glance</li>
+      <li>Services</li>
+      <li>The hot path and its latency budget</li>
+      <li>Redis: live state and messaging</li>
+      <li>The decision stream</li>
+      <li>PostgreSQL + TimescaleDB</li>
+      <li>Reliability and recovery</li>
+      <li>Security</li>
+      <li>Deployment</li>
+      <li>Known limits and next steps</li>
+    </ol>
+  </div>
+</div>
+
+<!-- ================= 1. OVERVIEW ================= -->
+<div class="section">
+  <h2><span class="num">1</span>Overview and goals</h2>
+  <p class="lede">PATWA TOLI watches NIFTY and its weekly options in real time. It scores the market on ten
+  parameters and decides on every candle close whether to <b>BUY CE</b>, <b>BUY PE</b> or stay out. It then
+  runs that trade on paper against the live order book, under strict risk rules.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>What it does</h3>
+      <ul>
+        <li>Streams live ticks and option-chain data from Angel One SmartAPI.</li>
+        <li>Builds candles (1m to 4h) and indicators, and computes option Greeks locally.</li>
+        <li>Scores ten parameters, picks a contract and classifies the setup as A+, Qualified, Watch or No trade.</li>
+        <li>Paper-fills entries and exits against live depth, with slippage, latency and Indian charges.</li>
+        <li>Manages stops, targets, trailing, time exits and a kill switch.</li>
+        <li>Runs backtests minute by minute through the same engines.</li>
+        <li>Produces reports and alerts, with Telegram and email delivery.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Design goals</h3>
+      <ul>
+        <li><b>Seconds matter.</b> Candle close to paper fill should be well under 10 s at p95.</li>
+        <li><b>No lost signals.</b> A confirmed decision must reach the trader even if the trader restarts.</li>
+        <li><b>No stale entries.</b> A signal that arrives too late may close a position but never opens one.</li>
+        <li><b>Auditable.</b> Every decision stores its inputs and can be replayed exactly.</li>
+        <li><b>Safe by construction.</b> There is no code path that sends a broker order.</li>
+        <li><b>Small footprint.</b> The whole stack fits in about 1.9 GB of RAM.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Technology</h3>
+  <table>
+    <tr><th style="width:24%">Layer</th><th>Choice</th><th style="width:38%">Why</th></tr>
+    <tr><td>Backend</td><td>Python 3.12, FastAPI, asyncio, SQLAlchemy 2 (async), pydantic</td><td>One language for live engines, backtests and API; async I/O suits feed-driven work</td></tr>
+    <tr><td>Numerics</td><td>NumPy, pandas, Polars</td><td>Indicators, Greeks and backtest replay</td></tr>
+    <tr><td>Live state and messaging</td><td>Redis 7 (keys, Pub/Sub, Streams, lists)</td><td>Sub-millisecond reads and fan-out between workers</td></tr>
+    <tr><td>History</td><td>PostgreSQL 16 + TimescaleDB</td><td>Time-series hypertables with compression; relational trades and audit</td></tr>
+    <tr><td>Broker data</td><td>Angel One SmartAPI: WebSocket 2.0 + REST</td><td>Tick stream, best-5 depth, OI, option chain, history</td></tr>
+    <tr><td>Frontend</td><td>React + Vite + TypeScript, lightweight-charts</td><td>Trading-terminal dashboard</td></tr>
+    <tr><td>Edge</td><td>Caddy (automatic HTTPS), or host nginx on a shared server</td><td>Only HTTPS is exposed</td></tr>
+    <tr><td>Runtime</td><td>Docker Compose, one container per worker</td><td>Isolation, memory caps, automatic restarts</td></tr>
+  </table>
+</div>
+
+<!-- ================= 2. ARCHITECTURE ================= -->
+<div class="section">
+  <h2><span class="num">2</span>Architecture at a glance</h2>
+  <p class="lede">Six single-purpose workers form a pipeline joined by Redis. Redis holds the
+  <i>current</i> state of everything, and Postgres holds the <i>history</i>. The API reads both, and the
+  dashboard reads the API.</p>
+
+  <figure>
+  <svg viewBox="0 0 720 560" width="100%" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#5b6675"/></marker>
+      <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#1d7a46"/></marker>
+    </defs>
+    <style>
+      .box{fill:#fff;stroke:#17202b;stroke-width:1.3}
+      .ext{fill:#f4f6f9;stroke:#8a94a3;stroke-width:1.2;stroke-dasharray:4 3}
+      .store{fill:#e8f0fc;stroke:#1f5fbf;stroke-width:1.4}
+      .pg{fill:#eef1f5;stroke:#5b6675;stroke-width:1.4}
+      .t{font-size:12px;font-weight:600;fill:#17202b}
+      .s{font-size:9.5px;fill:#5b6675}
+      .l{font-size:9px;fill:#5b6675}
+      .lg{font-size:9px;fill:#1d7a46;font-weight:600}
+      .lb{font-size:9px;fill:#1f5fbf;font-weight:700}
+      .ln{stroke:#5b6675;stroke-width:1.3;fill:none}
+      .lng{stroke:#1d7a46;stroke-width:2;fill:none}
+      .lnd{stroke:#8a94a3;stroke-width:1.1;fill:none;stroke-dasharray:3 3}
+    </style>
+
+    <!-- broker -->
+    <rect class="ext" x="20" y="20" width="170" height="54" rx="6"/>
+    <text class="t" x="105" y="43" text-anchor="middle">Angel One SmartAPI</text>
+    <text class="s" x="105" y="60" text-anchor="middle">WebSocket ticks · REST chain/history</text>
+
+    <!-- pipeline column -->
+    <rect class="box" x="20" y="110" width="170" height="54" rx="6"/>
+    <text class="t" x="105" y="133" text-anchor="middle">marketdata</text>
+    <text class="s" x="105" y="150" text-anchor="middle">validate ticks · chain every 30 s</text>
+
+    <rect class="box" x="20" y="200" width="170" height="54" rx="6"/>
+    <text class="t" x="105" y="223" text-anchor="middle">candles</text>
+    <text class="s" x="105" y="240" text-anchor="middle">1m–4h candles · indicators · MTF</text>
+
+    <rect class="box" x="20" y="290" width="170" height="54" rx="6"/>
+    <text class="t" x="105" y="313" text-anchor="middle">analysis</text>
+    <text class="s" x="105" y="330" text-anchor="middle">10 parameters · score · contract</text>
+
+    <rect class="box" x="20" y="400" width="170" height="54" rx="6"/>
+    <text class="t" x="105" y="423" text-anchor="middle">trader</text>
+    <text class="s" x="105" y="440" text-anchor="middle">risk · paper fills · exits (1 s)</text>
+
+    <!-- redis -->
+    <rect class="store" x="290" y="110" width="180" height="344" rx="8"/>
+    <text class="t" x="380" y="134" text-anchor="middle">Redis 7</text>
+    <text class="s" x="380" y="150" text-anchor="middle">AOF, fsync every second</text>
+    <text class="lb" x="302" y="176">Keys</text>
+    <text class="l" x="302" y="189">md:tick:*  md:health  ind:*</text>
+    <text class="l" x="302" y="201">mtf:nifty  decision:latest</text>
+    <text class="l" x="302" y="213">trader:state  risk:kill_switch</text>
+    <text class="lb" x="302" y="236">Pub/Sub</text>
+    <text class="l" x="302" y="249">md:ticks  ind:closed</text>
+    <text class="l" x="302" y="261">analysis:updated  alerts</text>
+    <rect x="300" y="316" width="160" height="36" rx="5" fill="#e6f4ec" stroke="#1d7a46"/>
+    <text class="lg" x="308" y="331">Stream  decision:stream</text>
+    <text class="l" x="308" y="345">group "trader" · acked · replayed</text>
+    <text class="lb" x="322" y="380">Lists</text>
+    <text class="l" x="322" y="393">trader:commands</text>
+    <text class="l" x="322" y="405">backtest queue  lat:*</text>
+
+    <!-- postgres -->
+    <rect class="pg" x="290" y="490" width="180" height="54" rx="8"/>
+    <text class="t" x="380" y="513" text-anchor="middle">PostgreSQL + TimescaleDB</text>
+    <text class="s" x="380" y="530" text-anchor="middle">candles · chains · decisions · trades</text>
+
+    <!-- right column -->
+    <rect class="box" x="540" y="110" width="160" height="54" rx="6"/>
+    <text class="t" x="620" y="133" text-anchor="middle">backend API</text>
+    <text class="s" x="620" y="150" text-anchor="middle">FastAPI · JWT · /api/*</text>
+
+    <rect class="ext" x="540" y="20" width="160" height="54" rx="6"/>
+    <text class="t" x="620" y="43" text-anchor="middle">Dashboard</text>
+    <text class="s" x="620" y="60" text-anchor="middle">React · via Caddy HTTPS</text>
+
+    <rect class="box" x="540" y="290" width="160" height="54" rx="6"/>
+    <text class="t" x="620" y="313" text-anchor="middle">notifier</text>
+    <text class="s" x="620" y="330" text-anchor="middle">Telegram · email · watchdog</text>
+
+    <rect class="box" x="540" y="400" width="160" height="54" rx="6"/>
+    <text class="t" x="620" y="423" text-anchor="middle">backtest</text>
+    <text class="s" x="620" y="440" text-anchor="middle">queued runs · same engines</text>
+
+    <!-- flows: pipeline -->
+    <path class="ln" d="M105,74 V108" marker-end="url(#a)"/>
+    <path class="ln" d="M190,137 H288" marker-end="url(#a)"/>
+    <text class="l" x="198" y="131">ticks</text>
+    <path class="ln" d="M288,220 H192" marker-end="url(#a)"/>
+    <text class="l" x="200" y="214">md:ticks</text>
+    <path class="ln" d="M190,236 H288" marker-end="url(#a)"/>
+    <text class="l" x="200" y="249">ind:closed</text>
+    <path class="ln" d="M288,304 H192" marker-end="url(#a)"/>
+    <text class="l" x="200" y="298">ind:closed</text>
+    <path class="lng" d="M190,334 H298" marker-end="url(#ag)"/>
+    <text class="lg" x="200" y="328">XADD</text>
+    <path class="lng" d="M310,352 V414 H192" marker-end="url(#ag)"/>
+    <text class="lg" x="204" y="408">XREADGROUP+ACK</text>
+    <path class="ln" d="M288,440 H192" marker-end="url(#a)"/>
+    <text class="l" x="198" y="452">quotes, commands</text>
+
+    <!-- to postgres -->
+    <path class="lnd" d="M105,454 V517 H288" marker-end="url(#a)"/>
+    <path class="lnd" d="M20,137 H8 V530 H288" marker-end="url(#a)"/>
+    <text class="l" x="112" y="511">writes history</text>
+
+    <!-- right side -->
+    <path class="ln" d="M620,108 V76" marker-end="url(#a)"/>
+    <text class="l" x="626" y="96">REST, polled 3–5 s</text>
+    <path class="ln" d="M538,137 H472" marker-end="url(#a)"/>
+    <text class="l" x="482" y="131">reads</text>
+    <path class="lnd" d="M620,164 V250 H712 V517 H472" marker-end="url(#a)"/>
+    <path class="ln" d="M472,317 H538" marker-end="url(#a)"/>
+    <text class="l" x="482" y="311">alerts</text>
+    <path class="ln" d="M472,427 H538" marker-end="url(#a)"/>
+    <text class="l" x="482" y="421">queue</text>
+  </svg>
+  <figcaption>Figure 1. Services and data flow. Solid arrows: Redis traffic. Dashed: Postgres. Green: the
+  decision stream, the one channel that guarantees delivery.</figcaption>
+  </figure>
+
+  <div class="callout">
+    <b>Single writer per concern</b>
+    Each piece of state has exactly one owner. Ticks belong to <code>marketdata</code>, candles to
+    <code>candles</code>, decisions to <code>analysis</code>, and positions and the kill switch to
+    <code>trader</code>. The API only reads, or sends commands through a queue. This rules out races
+    between processes without distributed locks.
+  </div>
+</div>
+
+<!-- ================= 3. SERVICES ================= -->
+<div class="section">
+  <h2><span class="num">3</span>Services</h2>
+  <p class="lede">Every service is the same Python image started with a different module. Each runs alone
+  in its own container with <code>restart: unless-stopped</code>.</p>
+  <table>
+    <tr><th style="width:13%">Service</th><th style="width:31%">Reads</th><th style="width:34%">Writes</th><th>Cadence / memory cap*</th></tr>
+    <tr><td><b>marketdata</b></td><td>Angel One WebSocket (LTP / Quote / SnapQuote), REST option chain and history</td>
+        <td>Redis <code>md:tick:&lt;token&gt;</code> + publishes <code>md:ticks</code>; health and data quality; Postgres chain snapshots and quality events</td>
+        <td>Every tick; chain every 30 s · 256 MB</td></tr>
+    <tr><td><b>candles</b></td><td><code>md:ticks</code></td>
+        <td>Candles 1m–4h, streaming indicators <code>ind:*</code>, multi-timeframe view <code>mtf:nifty</code>; publishes <code>ind:closed</code></td>
+        <td>Every tick; event on candle close · 192 MB</td></tr>
+    <tr><td><b>analysis</b></td><td><code>ind:closed</code>, live keys, active config</td>
+        <td><code>analysis:latest</code>, <code>decision:latest</code>; Postgres analysis run + decision; <b><code>XADD decision:stream</code></b>; alerts</td>
+        <td>Each active-timeframe close (confirmed); display refresh every 30 s · 256 MB</td></tr>
+    <tr><td><b>trader</b></td><td><b><code>decision:stream</code></b> (consumer group), quotes, <code>trader:commands</code>, config</td>
+        <td>Paper trades, orders, trade and risk events; <code>trader:state</code>, <code>risk:kill_switch</code>, <code>md:pinned</code></td>
+        <td>On each decision; exit/limit loop every 1 s · 192 MB</td></tr>
+    <tr><td><b>notifier</b></td><td><code>alerts</code> channel, heartbeats</td>
+        <td>Telegram / email deliveries, watchdog alerts, end-of-day report</td>
+        <td>On each alert · 160 MB</td></tr>
+    <tr><td><b>backtest</b></td><td>Redis queue (<code>BLPOP</code>), history in Postgres</td>
+        <td>Backtest runs and trades</td><td>On demand · 320 MB</td></tr>
+    <tr><td><b>backend</b></td><td>Redis keys, Postgres</td>
+        <td>Users, config versions, commands to the trader, backtest queue</td><td>HTTP · 256 MB</td></tr>
+    <tr><td><b>web</b></td><td>—</td><td>Serves the dashboard; proxies <code>/api</code></td><td>Caddy · 128 MB</td></tr>
+    <tr><td><b>backup</b></td><td>Postgres</td><td><code>./backups/patwa-&lt;date&gt;.dump</code></td><td>Daily 02:30 IST, 14 days kept · 128 MB</td></tr>
+  </table>
+  <p style="font-size:8.4pt;color:var(--muted)">* Memory caps come from the low-memory server overlay
+  (<code>docker-compose.server.yml</code>). The plain production file sets no caps.</p>
+
+  <h3>Strategy configuration</h3>
+  <p>The strategy (parameters, thresholds, risk, execution model) lives in the database as numbered
+  versions, seeded from <code>strategy.yaml</code>. Saving a new version publishes a config event. The
+  analysis and trader workers reload it live, and the trader swaps rules only between orders, never in
+  the middle of one. Every decision and trade records the config version it used.</p>
+</div>
+
+<!-- ================= 4. HOT PATH ================= -->
+<div class="section">
+  <h2><span class="num">4</span>The hot path and its latency budget</h2>
+  <p class="lede">The path that matters is <b>exchange tick → candle close → decision → paper fill</b>. Each
+  stage records its own latency into Redis (<code>lat:&lt;stage&gt;</code>, last 500 samples). The System
+  Health report shows p50/p95 and flags any stage slower than its warning limit.</p>
+
+  <figure>
+  <svg viewBox="0 0 720 150" width="100%" xmlns="http://www.w3.org/2000/svg">
+    <style>
+      .st{fill:#fff;stroke:#17202b;stroke-width:1.3}
+      .h{font-size:11.5px;font-weight:600;fill:#17202b}
+      .d{font-size:9.5px;fill:#5b6675}
+      .w{font-size:9.5px;fill:#9a5b00;font-weight:600}
+      .ar{stroke:#5b6675;stroke-width:1.4;fill:none}
+    </style>
+    <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6675"/></marker></defs>
+    <rect class="st" x="5" y="20" width="150" height="66" rx="6"/>
+    <text class="h" x="80" y="44" text-anchor="middle">Tick received</text>
+    <text class="d" x="80" y="60" text-anchor="middle">WebSocket → Redis</text>
+    <text class="w" x="80" y="76" text-anchor="middle">feed  ≤ 2 s</text>
+    <rect class="st" x="190" y="20" width="150" height="66" rx="6"/>
+    <text class="h" x="265" y="44" text-anchor="middle">Candle closed</text>
+    <text class="d" x="265" y="60" text-anchor="middle">indicators ready</text>
+    <text class="w" x="265" y="76" text-anchor="middle">candle  ≤ 4 s</text>
+    <rect class="st" x="375" y="20" width="150" height="66" rx="6"/>
+    <text class="h" x="450" y="44" text-anchor="middle">Decision queued</text>
+    <text class="d" x="450" y="60" text-anchor="middle">scored, stored, XADD</text>
+    <text class="w" x="450" y="76" text-anchor="middle">decision  ≤ 8 s</text>
+    <rect class="st" x="560" y="20" width="155" height="66" rx="6"/>
+    <text class="h" x="637" y="44" text-anchor="middle">Paper fill</text>
+    <text class="d" x="637" y="60" text-anchor="middle">risk → size → fill</text>
+    <text class="w" x="637" y="76" text-anchor="middle">order  ≤ 10 s</text>
+    <path class="ar" d="M155,53 H188" marker-end="url(#b)"/>
+    <path class="ar" d="M340,53 H373" marker-end="url(#b)"/>
+    <path class="ar" d="M525,53 H558" marker-end="url(#b)"/>
+    <text class="d" x="5" y="118">Warning limits are p95, measured from the candle close (feed: from the exchange timestamp).
+    </text>
+    <text class="d" x="5" y="134">The trader also waits a configured execution latency before filling, so the simulation pays for order travel time.</text>
+  </svg>
+  <figcaption>Figure 2. Hot path stages with their p95 warning limits (<code>monitoring/latency.py</code>).</figcaption>
+  </figure>
+
+  <h3>Where the time actually goes</h3>
+  <table>
+    <tr><th style="width:26%">Step</th><th>Mechanism</th><th style="width:22%">Typical cost</th></tr>
+    <tr><td>Redis read/write</td><td>Pipelined <code>SET</code> + <code>PUBLISH</code> per tick, on the same host</td><td>well under 1 ms</td></tr>
+    <tr><td>Decision handoff</td><td><code>XADD</code> → blocking <code>XREADGROUP</code>, which wakes as soon as the entry lands</td><td>about 1 ms</td></tr>
+    <tr><td>Scoring a candle</td><td>Ten parameters over in-memory inputs, then Postgres insert of the run and decision</td><td>tens to hundreds of ms</td></tr>
+    <tr><td>Paper fill</td><td>Risk state (one Postgres query), live depth from Redis, fill simulation, one commit</td><td>tens of ms + simulated latency</td></tr>
+    <tr><td>Stop / target checks</td><td>Timer loop in the trader</td><td>up to 1 s</td></tr>
+    <tr><td>Dashboard refresh</td><td>REST polling</td><td>3–5 s</td></tr>
+  </table>
+  <div class="callout warn">
+    <b>The two slowest links are timers, not Redis</b>
+    Exit checks run on a 1-second loop, and the dashboard polls every 3 to 5 seconds. Redis adds about
+    1 ms. Section 11 shows how to remove both delays if they ever matter.
+  </div>
+</div>
+
+<!-- ================= 5. REDIS ================= -->
+<div class="section">
+  <h2><span class="num">5</span>Redis: live state and messaging</h2>
+  <p class="lede">Redis is the system's shared memory. It is used in four ways, and each is matched to how
+  bad it would be to lose that data.</p>
+
+  <table>
+    <tr><th style="width:15%">Pattern</th><th style="width:30%">Used for</th><th>Delivery guarantee</th><th style="width:24%">Why it fits</th></tr>
+    <tr><td><span class="tag t-key">Keys</span></td><td>Latest tick per token, indicators, analysis, decision, trader state, kill switch, health</td>
+        <td>Last value wins; survives restarts (AOF)</td><td>Readers want <i>now</i>, not every past value</td></tr>
+    <tr><td><span class="tag t-pubsub">Pub/Sub</span></td><td><code>md:ticks</code>, <code>ind:closed</code>, <code>analysis:updated</code>, config changes, alerts</td>
+        <td>At most once. A message is lost if no one is listening at that moment</td><td>A missed tick is replaced by the next one, and the latest value is also in a key</td></tr>
+    <tr><td><span class="tag t-stream">Stream</span></td><td><code>decision:stream</code></td>
+        <td>At least once. Stored, acknowledged, and replayed after a crash</td><td>A missed BUY signal is a missed trade</td></tr>
+    <tr><td><span class="tag t-list">Lists</span></td><td><code>trader:commands</code> (close, kill), backtest queue, latency samples</td>
+        <td>Kept until popped</td><td>Simple work queues with one consumer</td></tr>
+  </table>
+
+  <h3>Key catalogue</h3>
+  <table>
+    <tr><th style="width:27%">Key</th><th style="width:16%">Owner</th><th>Content</th></tr>
+    <tr><td><code>md:tick:&lt;token&gt;</code></td><td>marketdata</td><td>Latest LTP, bid/ask, best-5 depth, OI, volume, exchange and received times</td></tr>
+    <tr><td><code>md:health</code> · <code>md:quality</code></td><td>marketdata</td><td>Feed heartbeat, <code>entries_blocked</code> flag, open data-quality issues</td></tr>
+    <tr><td><code>md:universe</code> · <code>md:chain_meta</code></td><td>marketdata</td><td>Streamed instruments, tick sizes; chain forward, ATM IV, expiry</td></tr>
+    <tr><td><code>md:pinned</code></td><td>trader</td><td>Tokens with open positions, which always stay subscribed</td></tr>
+    <tr><td><code>ind:&lt;key&gt;:&lt;tf&gt;</code> · <code>mtf:nifty</code></td><td>candles</td><td>Indicator state per timeframe; multi-timeframe view</td></tr>
+    <tr><td><code>analysis:latest</code> · <code>decision:latest</code></td><td>analysis</td><td>Latest readings and decision, for the dashboard</td></tr>
+    <tr><td><code>decision:stream</code></td><td>analysis → trader</td><td>Confirmed decisions, capped at about 500 entries</td></tr>
+    <tr><td><code>trader:state</code> · <code>risk:kill_switch</code></td><td>trader</td><td>Positions, P&amp;L, heartbeat; kill switch with reason and author</td></tr>
+    <tr><td><code>trader:commands</code></td><td>API → trader</td><td>Manual close, kill procedure</td></tr>
+    <tr><td><code>lat:&lt;stage&gt;</code></td><td>each stage</td><td>Last 500 latency samples</td></tr>
+  </table>
+
+  <div class="callout">
+    <b>Persistence and memory</b>
+    Production Redis uses AOF with <code>fsync</code> every second, so a hard crash loses at most one
+    second of writes. The kill switch and trader state come back after a restart. On the shared-server
+    overlay Redis is capped at 96 MB with <code>noeviction</code>. Full memory makes writes fail rather
+    than silently dropping keys, which is why every growing structure is capped (stream about 500,
+    latency lists 500).
+  </div>
+</div>
+
+<!-- ================= 6. DECISION STREAM ================= -->
+<div class="section">
+  <h2><span class="num">6</span>The decision stream</h2>
+  <p class="lede">Decisions used to be sent over Pub/Sub, which delivers at most once. If the trader was
+  restarting, reconnecting or not yet subscribed when a BUY was published, that signal was lost silently.
+  Decisions now go through a Redis Stream with a consumer group.</p>
+
+  <figure>
+  <svg viewBox="0 0 720 322" width="100%" xmlns="http://www.w3.org/2000/svg">
+    <style>
+      .lane{stroke:#c4cbd5;stroke-width:1;stroke-dasharray:4 3}
+      .hd{font-size:11.5px;font-weight:600;fill:#17202b}
+      .m{font-size:9.5px;fill:#17202b}
+      .mg{font-size:9.5px;fill:#1d7a46;font-weight:600}
+      .mr{font-size:9.5px;fill:#a3262a;font-weight:600}
+      .ar{stroke:#17202b;stroke-width:1.2;fill:none}
+      .arg{stroke:#1d7a46;stroke-width:1.6;fill:none}
+      .crash{fill:#fbeaea;stroke:#a3262a}
+    </style>
+    <defs>
+      <marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#17202b"/></marker>
+      <marker id="cg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d7a46"/></marker>
+    </defs>
+    <text class="hd" x="90" y="18" text-anchor="middle">analysis</text>
+    <text class="hd" x="360" y="18" text-anchor="middle">Redis  decision:stream</text>
+    <text class="hd" x="630" y="18" text-anchor="middle">trader</text>
+    <line class="lane" x1="90" y1="26" x2="90" y2="318"/>
+    <line class="lane" x1="360" y1="26" x2="360" y2="318"/>
+    <line class="lane" x1="630" y1="26" x2="630" y2="318"/>
+
+    <path class="ar" d="M90,48 H356" marker-end="url(#c)"/>
+    <text class="m" x="100" y="42">startup: XGROUP CREATE … $ MKSTREAM</text>
+    <path class="ar" d="M90,80 H356" marker-end="url(#c)"/>
+    <text class="m" x="100" y="74">candle close → save to Postgres → XADD</text>
+
+    <rect class="crash" x="560" y="90" width="140" height="26" rx="4"/>
+    <text class="mr" x="630" y="107" text-anchor="middle">trader restarting…</text>
+
+    <path class="ar" d="M90,140 H356" marker-end="url(#c)"/>
+    <text class="m" x="100" y="134">next decision → XADD (waits in stream)</text>
+
+    <path class="arg" d="M626,170 H364" marker-end="url(#cg)"/>
+    <text class="mg" x="382" y="164">1. XREADGROUP … 0 → replay own pending entries</text>
+    <path class="arg" d="M626,202 H364" marker-end="url(#cg)"/>
+    <text class="mg" x="382" y="196">2. XREADGROUP … &gt; BLOCK 5000 → new entries</text>
+    <path class="arg" d="M364,234 H626" marker-end="url(#cg)"/>
+    <text class="m" x="372" y="228">entry delivered</text>
+    <text class="m" x="372" y="250">id = time queued → age check (30 s):</text>
+    <text class="m" x="372" y="263">exits always applied, entry only if fresh</text>
+    <path class="arg" d="M626,288 H364" marker-end="url(#cg)"/>
+    <text class="mg" x="382" y="282">3. XACK after handling</text>
+    <text class="m" x="382" y="310">Redis error → wait 1 s, recreate group, replay pending</text>
+  </svg>
+  <figcaption>Figure 3. Decision delivery with a consumer group. Entries stay pending until acknowledged,
+  so a crash between delivery and handling leads to a replay, not a loss.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th style="width:28%">Rule</th><th>Behaviour</th></tr>
+    <tr><td>Group created by both workers</td><td>Whichever of analysis or trader starts first creates the group at <code>$</code>. Decisions written before the trader's first read are therefore kept.</td></tr>
+    <tr><td>Fixed consumer name</td><td><code>trader-1</code>. A restarted trader reads back its own pending entries with ID <code>0</code> before taking new ones.</td></tr>
+    <tr><td>Acknowledge after handling</td><td>An entry is acknowledged once handled, even if handling raised. The error raises a system alert, and a faulty entry is not retried forever.</td></tr>
+    <tr><td>Crash after fill, before ack</td><td>On replay, open positions are already reloaded from Postgres, so the duplicate-contract risk rule blocks a second entry and records it.</td></tr>
+    <tr><td>Stale entry guard</td><td>The entry ID holds the time it was queued. Older than <code>risk.max_decision_age_s</code> (default 30 s): exits from the signal still apply, but no new position opens, and a <code>stale_decision</code> risk event and alert are recorded.</td></tr>
+    <tr><td>Bounded size</td><td><code>MAXLEN ~ 500</code>. Postgres keeps the full history. An entry trimmed while pending is acknowledged and skipped.</td></tr>
+    <tr><td>Protocol-agnostic</td><td>redis-py 8 negotiates RESP3 and falls back to RESP2. Replies are normalised, and both are covered by tests.</td></tr>
+  </table>
+  <div class="callout good">
+    <b>Verified</b>
+    Tests (fakeredis, RESP2 and RESP3) cover replay of an unacknowledged decision after a restart, a
+    decision queued before the trader's first read, and a stale decision that exits but does not enter.
+    The full backend suite passes.
+  </div>
+</div>
+
+<!-- ================= 7. POSTGRES ================= -->
+<div class="section">
+  <h2><span class="num">7</span>PostgreSQL + TimescaleDB</h2>
+  <p class="lede">Postgres is the system of record: everything needed to audit, replay or backtest lives
+  here. Schema changes are made only through Alembic migrations, run by the one-shot <code>migrate</code>
+  service before any worker starts.</p>
+
+  <table>
+    <tr><th style="width:22%">Area</th><th style="width:40%">Tables</th><th>Notes</th></tr>
+    <tr><td>Market data</td><td><code>candles</code>, <code>option_chain</code>, <code>indicator_snapshots</code>, <code>data_quality_events</code></td>
+        <td>The first three are <b>hypertables</b> on <code>ts</code>, compressed after 30 days and still readable by backtests</td></tr>
+    <tr><td>Decisions</td><td><code>analysis_runs</code>, <code>decisions</code></td>
+        <td>Each run stores its full input snapshot, so any decision can be replayed and gives the same result</td></tr>
+    <tr><td>Paper trading</td><td><code>paper_trades</code>, <code>paper_orders</code>, <code>trade_events</code>, <code>risk_events</code></td>
+        <td>Order rows keep the quote seen, slippage, costs and latency; trade events record every state change</td></tr>
+    <tr><td>Backtests</td><td><code>backtest_runs</code>, <code>backtest_trades</code></td><td>Same engines as live trading</td></tr>
+    <tr><td>Platform</td><td><code>users</code>, <code>audit_log</code>, <code>config_versions</code>, <code>app_settings</code>, <code>alerts</code>, <code>notification_deliveries</code></td>
+        <td>Every decision and trade references its config version</td></tr>
+  </table>
+
+  <h3>Data lifecycle</h3>
+  <table>
+    <tr><th style="width:26%">Data</th><th>Retention</th></tr>
+    <tr><td>Candles, option chains</td><td>Kept permanently; compressed after 30 days (typically 90%+ smaller). This is the backtesting history.</td></tr>
+    <tr><td>Indicator snapshots</td><td>Dropped after 90 days. They can be rebuilt from candles.</td></tr>
+    <tr><td>Decisions, trades, audit</td><td>Kept permanently.</td></tr>
+    <tr><td>Backups</td><td><code>pg_dump</code> daily at 02:30 IST, 14 days kept on disk. Copy them off the server, because a backup on the same disk does not survive that disk failing.</td></tr>
+  </table>
+
+  <div class="callout">
+    <b>Why two stores, not one</b>
+    Redis answers “what is true right now” in microseconds, and it holds data the pipeline would rather
+    rebuild than wait for. Postgres answers “what happened, and why” with full durability. Losing all of
+    Redis costs a few seconds of warm-up. The trader reloads open positions from Postgres and the feed
+    rebuilds live state. Losing Postgres would cost the record, which is why only Postgres is backed up.
+  </div>
+</div>
+
+<!-- ================= 8. RELIABILITY ================= -->
+<div class="section">
+  <h2><span class="num">8</span>Reliability and recovery</h2>
+  <table>
+    <tr><th style="width:26%">Failure</th><th>What happens</th></tr>
+    <tr><td>A worker crashes</td><td>Docker restarts it. The trader reloads open positions and re-pins their tokens. Pending decisions are replayed (section 6).</td></tr>
+    <tr><td>Redis restarts</td><td>AOF restores keys, the kill switch and the stream. Workers reconnect; the trader's read loop retries every second and recreates its group if missing.</td></tr>
+    <tr><td>Broker feed stalls or sends bad data</td><td>The validator flags stale, missing or out-of-range ticks. <code>md:health</code> sets <code>entries_blocked</code>, so no new entries open while open positions are still managed.</td></tr>
+    <tr><td>Losses pile up</td><td>Daily loss limit trips the kill switch automatically: all positions close, and the switch is recorded with its reason and an alert. Consecutive-loss cooldown pauses entries.</td></tr>
+    <tr><td>Whole server or Docker down</td><td>The internal watchdog can't report it. An external uptime monitor on <code>/api/health/ready</code> does: it returns 503 naming the failed check (database, Redis, market data heartbeat, trader heartbeat, each within 60 s).</td></tr>
+    <tr><td>Bad strategy change</td><td>Config is versioned; roll back by activating an earlier version. Every decision records the version used.</td></tr>
+  </table>
+
+  <h3>Risk controls in the trader</h3>
+  <ul>
+    <li>Entry window 09:20–15:00 IST, square-off at 15:15, maximum holding time of 90 minutes.</li>
+    <li>Risk per trade, maximum positions, maximum lots, maximum capital use, and duplicate contract and direction blocks.</li>
+    <li>Stops by premium % or by delta × NIFTY ATR; two targets, a partial exit at T1, break-even after T1, and trailing.</li>
+    <li>Exits on an opposite confirmed signal, on abnormal-VIX flags and on technical reversal.</li>
+    <li>Stale-decision guard: no entry from a signal older than 30 s when received.</li>
+    <li>Kill switch, manual or automatic, persisted in Redis and audited in Postgres.</li>
+  </ul>
+</div>
+
+<!-- ================= 9. SECURITY ================= -->
+<div class="section">
+  <h2><span class="num">9</span>Security</h2>
+  <ul>
+    <li><b>No live orders.</b> The execution engine simulates fills only, and production forces <code>APP_ENV=paper</code>.</li>
+    <li><b>Refuses weak secrets.</b> The backend will not start in production unless <code>JWT_SECRET</code> is 32+ random characters, the database password is not the development default, and the bootstrap admin password is 12+ characters.</li>
+    <li><b>Authentication.</b> JWT sessions, bcrypt-hashed passwords, and role-based users. Kill-switch actions and config changes are written to <code>audit_log</code>.</li>
+    <li><b>Network surface.</b> Only the web container is reachable (HTTPS 443, or 127.0.0.1 behind host nginx). Postgres and Redis have no published ports in production.</li>
+    <li><b>Broker credentials.</b> Angel One API key, client code, PIN and TOTP secret live only in the server's <code>.env</code>, never in the repository or images.</li>
+    <li><b>Host hygiene.</b> Run on a clean, dedicated host. Rotate broker and notification credentials whenever a machine that held them is in doubt.</li>
+  </ul>
+</div>
+
+<!-- ================= 10. DEPLOYMENT ================= -->
+<div class="section" style="break-before:auto; margin-top:18px">
+  <h2><span class="num">10</span>Deployment</h2>
+  <table>
+    <tr><th style="width:24%">Profile</th><th>Command</th><th style="width:34%">Use</th></tr>
+    <tr><td>Development</td><td><code>docker compose up -d --build</code></td><td>Source mounted, auto-reload, ports 8000/3000; Redis not persisted</td></tr>
+    <tr><td>Production</td><td><code>docker compose -f docker-compose.prod.yml up -d --build</code></td><td>Code baked into images, Caddy HTTPS, Redis AOF, log rotation, nightly backups</td></tr>
+    <tr><td>Shared server</td><td>prod file <code>+ -f docker-compose.server.yml</code></td><td>Memory caps (about 1.9 GB total, 1.0–1.3 GB steady), tuned Postgres/Redis, host nginx terminates HTTPS</td></tr>
+  </table>
+  <div class="callout warn">
+    <b>Host requirements</b>
+    At least 2 GB of RAM free for the stack and no swapping. A Redis or Postgres that gets swapped out
+    adds far more latency than any design choice above. A dedicated small VPS (2 vCPU, 4 GB) close to
+    the broker's servers is preferable to a busy shared host.
+  </div>
+</div>
+
+<!-- ================= 11. LIMITS ================= -->
+<div class="section">
+  <h2><span class="num">11</span>Known limits and next steps</h2>
+  <table>
+    <tr><th style="width:27%">Limit</th><th>Impact</th><th style="width:34%">Option</th></tr>
+    <tr><td>Exit checks on a 1 s timer</td><td>A stop can trigger up to about 1 s after price crosses it</td>
+        <td>Evaluate exits on each tick of pinned tokens (they already arrive on <code>md:ticks</code>)</td></tr>
+    <tr><td>Dashboard polls every 3–5 s</td><td>The screen lags the engine by a few seconds; trading itself is unaffected</td>
+        <td>Server-Sent Events or a WebSocket fed from the existing Pub/Sub channels</td></tr>
+    <tr><td>One trader consumer</td><td>Throughput is bounded by one process. This is intentional: a single writer for positions and risk</td>
+        <td>Keep it. Decisions number tens per day, so scale is not a concern</td></tr>
+    <tr><td>Candle-close events on Pub/Sub</td><td>A candles → analysis blip could skip one evaluation; the next close recovers</td>
+        <td>Move <code>ind:closed</code> to a stream if missed evaluations ever show up in reports</td></tr>
+    <tr><td>Development Redis not persisted</td><td>Dev restarts lose the kill switch and stream; production is persisted</td>
+        <td>Acceptable for development</td></tr>
+  </table>
+
+  <h3>Summary</h3>
+  <p>The platform is an event-driven pipeline of six single-purpose workers. Redis is used for live
+  state and messaging, and PostgreSQL + TimescaleDB is the durable record. Loss-tolerant data (ticks,
+  refreshes, alerts) travels over Pub/Sub. Trading decisions, the one message that must not be lost,
+  travel over an acknowledged Redis Stream with replay after crashes and a staleness guard. The main
+  remaining latency sources are the 1-second exit loop and dashboard polling, and both have
+  straightforward upgrades.</p>
+</div>
+
+</body>
+</html>
