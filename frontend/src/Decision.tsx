@@ -10,7 +10,9 @@ type Decision = {
   supporting: string[]; conflicting: string[]; missing: string[]; required_confirmations: string[];
   contract: { moneyness: string; quote: { symbol: string } } | null; contract_score: number | null;
   entry_permitted: boolean; reasons: string[]; flags: string[]; params: ParamScore[];
+  rule_mode?: string; rules?: { name: string; action: string; matched: boolean; checks: { ok: boolean | null }[] }[];
 };
+const RULE_ACTION: Record<string, string> = { BUY_CALL: "Buy CALL", BUY_PUT: "Buy PUT", BLOCK: "Block" };
 type Row = { id: string; ts: string; condition: string; classification: string; bullish_score: number;
   bearish_score: number; contract: string | null; entry_permitted: boolean; reasons: string[] };
 type Thresholds = { a_plus: number; qualified: number; watch: number; min_score_difference: number };
@@ -74,11 +76,23 @@ export function DecisionPanel() {
         <div>
           <Score label="Up score (buy CALL)" v={d.bullish_score} tone="good" t={t} />
           <Score label="Down score (buy PUT)" v={d.bearish_score} tone="bad" t={t} />
-          {t && <div className="muted" style={{ fontSize: 12 }}>
-            A trade needs {t.qualified}+ (A+ at {t.a_plus}+) and a gap of {t.min_score_difference}+ between the two scores.</div>}
+          {d.rule_mode === "only" ? <div className="muted" style={{ fontSize: 12 }}>
+            Your trading rules decide the direction; the scores are shown for information.</div>
+            : t && <div className="muted" style={{ fontSize: 12 }}>
+              A trade needs {t.qualified}+ (A+ at {t.a_plus}+) and a gap of {t.min_score_difference}+ between the two scores.
+              {d.rule_mode === "confirm" && " A matching trading rule must agree."}</div>}
         </div>
       </div>
       {d.reasons.length > 0 && <ul className="why">{d.reasons.slice(0, 3).map(r => <li key={r}>{r}</li>)}</ul>}
+
+      {d.rules && d.rules.length > 0 && <Details title="Your trading rules"
+        hint={`${d.rules.filter(r => r.matched).length} of ${d.rules.length} matched`}>
+        <table><thead><tr><th>Rule</th><th>Action</th><th>Result</th><th className="num-r">Conditions true</th></tr></thead>
+          <tbody>{d.rules.map(r => <tr key={r.name}><td>{r.name}</td><td>{RULE_ACTION[r.action] ?? r.action}</td>
+            <td style={{ color: r.matched ? "var(--good)" : "var(--text-muted)" }}>{r.matched ? "✓ matched" : "not matched"}</td>
+            <td className="num-r">{r.checks.filter(c => c.ok).length} / {r.checks.length}</td></tr>)}</tbody></table>
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Edit rules on the Configuration page, under Trading rules.</div>
+      </Details>}
 
       <Details title="How this score was made" hint="points from each of the 10 checks">
         <div style={{ fontSize: 13, marginBottom: 8 }}>

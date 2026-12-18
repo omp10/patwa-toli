@@ -1,4 +1,5 @@
 """Strategy configuration (SOW 18): view, edit (admin), version history, diff, rollback, file export/import."""
+import json
 from datetime import datetime, timezone
 
 import yaml
@@ -12,7 +13,10 @@ from app.api.deps import current_user, require_role
 from app.core.redis import get_redis
 from app.db.models import ConfigVersion, Role, User
 from app.db.session import SessionLocal, get_db
-from app.strategy.config import StrategyConfig
+from app.analysis.service import LATEST_KEY
+from app.decision.engine import decide
+from app.strategy.config import RulesConfig, StrategyConfig
+from app.strategy.rule_fields import FIELDS as RULE_FIELDS, OPS as RULE_OPS
 from app.strategy.store import active_config, diff, save_config
 
 router = APIRouter(prefix="/api/config", tags=["config"], dependencies=[Depends(current_user)])
@@ -83,6 +87,31 @@ async def rollback(vid: int, user: User = Depends(admin), r: Redis = Depends(get
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {"id": row.id, "version": row.version, "changes": row.diff, "restart_required": restart}
+
+
+# ---- strategy rules (rule builder) ----------------------------------------------
+@router.get("/rule-fields")
+async def rule_fields():
+    """Everything the rule builder offers: the values a rule can test and the comparisons each allows."""
+    return {"fields": [f.public() for f in RULE_FIELDS.values()], "ops": RULE_OPS}
+
+
+@router.post("/rules/test")
+async def test_rules(body: ConfigIn, _: User = Depends(admin), r: Redis = Depends(get_redis)):
+    """Run the draft rules against the latest market analysis, without saving anything."""
+    raw = await r.get(LATEST_KEY)
+    if not raw:
+        raise HTTPException(409, "no market analysis yet: the analysis worker has not run")
+    _, cur = await active_config(SessionLocal)
+    try:
+        rc = RulesConfig.model_validate((body.config or {}).get("rules") or {})
+    except ValidationError as e:
+        raise HTTPException(400, "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()))
+    analysis = json.loads(raw)
+    d = decide(analysis, cur.model_copy(update={"rules": rc}), analysis.get("trigger")).to_dict()
+    return {k: d[k] for k in ("ts", "timeframe", "condition", "direction", "classification", "bullish_score",
+                              "bearish_score", "entry_permitted", "required_confirmations", "reasons",
+                              "rule_mode", "rules")}
 
 
 # ---- file export / import -------------------------------------------------------

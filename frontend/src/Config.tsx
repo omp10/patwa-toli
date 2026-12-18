@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { API, api, send } from "./api";
+import { RuleBuilder, type RulesCfg } from "./Rules";
 import { BAD, Banner, Details, GOOD, MUTED, WARN, input, istDT, table, td, th } from "./ui";
 
 type Cfg = Record<string, unknown>;
@@ -83,7 +84,7 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
   const rollback = (v: Version) => confirm(`Restore the configuration of version ${v.version}? This creates a new version.`) &&
     send<{ version: string; restart_required: string[] }>(`/api/config/versions/${v.id}/rollback`, "POST").then(done)
       .catch(e => setMsg([BAD, String(e)]));
-  const sections = Object.keys(draft).filter(k => typeof draft[k] === "object" && !k.startsWith("_"));
+  const sections = Object.keys(draft).filter(k => typeof draft[k] === "object" && !k.startsWith("_") && k !== "rules");
   const download = async () => {
     const res = await fetch(`${API}/api/config/strategy/export`, { headers: { Authorization: `Bearer ${localStorage.getItem("token") ?? ""}` } });
     if (!res.ok) throw new Error((await res.text()) || `${res.status}`);
@@ -107,8 +108,9 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
   };
   const edit = (path: string[], val: unknown) => { setDraft(d => setIn(d!, path, val)); setPreview(null); };
   const review = () => send<{ changes: Change[] }>("/api/config/strategy/preview", "POST", { config: draft, note: "preview" })
-    .then(r => setPreview(r.changes)).catch(e => setMsg([BAD, String(e)]));
-  const label = (p: string) => COMMON.find(c => c[0] === p)?.[1] ?? p;
+    .then(r => { setPreview(r.changes); setMsg(null); window.scrollTo({ top: 0, behavior: "smooth" }); })
+    .catch(e => { setMsg([BAD, String(e)]); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  const label = (p: string) => COMMON.find(c => c[0] === p)?.[1] ?? ruleLabel(p) ?? p;
   return <>
     {msg && <Banner tone={msg[0] === BAD ? "bad" : msg[0] === WARN ? "warn" : "good"}>{msg[1]}</Banner>}
     {preview && <section className="card" style={{ borderLeft: `4px solid ${WARN}` }}>
@@ -148,6 +150,9 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
       </div>)}
     </section>
 
+    <RuleBuilder value={(draft.rules as RulesCfg | undefined) ?? { mode: "off", rules: [] }} base={base.rules as RulesCfg | undefined}
+      edit={isAdmin} draft={draft} onChange={v => edit(["rules"], v)} onReview={review} />
+
     <section className="card">
       <Details title="All settings" hint="every value the engine uses, grouped as in the config file">
         {sections.map(sec => <div key={sec} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
@@ -179,6 +184,15 @@ export function ConfigPage({ isAdmin }: { isAdmin: boolean }) {
       </Details>
     </section>
   </>;
+}
+
+/** "rules.rules.0.conditions.1.value" -> "Rule 1 › condition 2 › value" */
+function ruleLabel(p: string): string | undefined {
+  if (p === "rules.mode") return "How rules are used";
+  if (p === "rules.rules") return "Trading rules";
+  const m = /^rules\.rules\.(\d+)(?:\.conditions\.(\d+))?\.(\w+)$/.exec(p);
+  if (!m) return undefined;
+  return `Rule ${+m[1] + 1}${m[2] !== undefined ? ` › condition ${+m[2] + 1}` : ""} › ${m[3]}`;
 }
 
 /** The settings people actually change, in plain words. Everything else stays under "All settings". */

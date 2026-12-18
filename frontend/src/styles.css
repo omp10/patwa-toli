@@ -387,3 +387,30 @@ tbody tr:hover { background: var(--row-hover); }
   .signal, .row-2 { grid-template-columns: 1fr; }
   .signal-word { font-size: 24px; }
 }
+
+/* ---- rule builder (Configuration → Trading rules) ---- */
+.rule-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 12px; background: var(--surface-2); }
+.rule-card.rule-off { opacity: .6; }
+.rule-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.rule-head .right { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.rule-cond { display: grid; grid-template-columns: 34px minmax(0, 1.3fr) 112px 122px minmax(0, 1.2fr) 30px; gap: 6px; align-items: center; padding: 3px 0; }
+.rule-cond > select, .rule-cond > input, .rule-num input { width: 100%; min-width: 0; }
+.rule-num { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.rule-help { grid-column: 2 / -1; font-size: 11.5px; margin-top: -2px; }
+.rule-cond select, .rule-cond input, .rule-head select { padding-left: 8px; padding-right: 8px; }
+.rule-join { text-align: right; font-size: 12.5px; }
+.rule-cond > button { padding: 4px 6px; }
+.rule-action { font-weight: 600; }
+.rule-buy_call { color: var(--good); }
+.rule-buy_put { color: var(--bad); }
+.rule-block { color: var(--warn); }
+.rule-checks { width: 100%; font-size: 12.5px; margin-top: 8px; border-top: 1px dashed var(--border); }
+.rule-checks td { padding: 4px 6px; border: 0; }
+.rule-result { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-inset); font-size: 13.5px; }
+@media (max-width: 640px) {
+  .rule-cond { grid-template-columns: 1fr 1fr; }
+  .rule-cond > :nth-child(2), .rule-help { grid-column: 1 / -1; }
+  .rule-gap { display: none; }
+  .rule-join { width: auto; grid-column: 1 / -1; text-align: left; }
+  .rule-head input { flex: 1 1 100%; }
+}

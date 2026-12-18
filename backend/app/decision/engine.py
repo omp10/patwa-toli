@@ -11,11 +11,14 @@
   5. Entry permission additionally requires: a completed candle, required parameters
      available, a contract passing its own suitability threshold, and no NO_TRADE flag.
      Risk restrictions (Phase 6) are checked later and override everything.
+  6. Strategy rules (cfg.rules, built in the admin panel) can confirm the score, replace it as the
+     source of direction ("rules only"), or block entries. They never bypass the checks in 5.
 """
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from app.decision import rules as rule_engine
 from app.strategy.config import StrategyConfig
 
 Condition = Literal["BULLISH", "BEARISH", "NEUTRAL", "NO_TRADE"]
@@ -60,6 +63,8 @@ class Decision:
     params: list[ParamScore] = field(default_factory=list)
     strategy_version: str = ""
     nifty_atr: float | None = None   # NIFTY ATR on the decision timeframe (ATR stop)
+    rule_mode: str = "off"           # strategy rules: off | confirm | only
+    rules: list[dict] = field(default_factory=list)   # each enabled rule: matched?, and every check's values
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -103,19 +108,7 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
         params.append(ParamScore(p, round(w, 3), r["available"], round(bp, 2), round(sp, 2)))
 
     leading = "BULLISH" if bull >= bear else "BEARISH"
-    own, opp = ("bullish", "bearish") if leading == "BULLISH" else ("bearish", "bullish")
-
-    # conflicts: directional parameters leaning clearly the other way
-    conflicting, supporting, penalty = [], [], 0.0
-    for p in weights:
-        r = readings.get(p)
-        if not r or not r["available"]:
-            continue
-        if r[own] >= dc.support_min and r[own] > r[opp]:
-            supporting.append(p)
-        if p in dc.directional and r[opp] >= dc.conflict_min_opposite and r[opp] > r[own]:
-            conflicting.append(p)
-            penalty += weights[p] * (r[opp] - r[own]) * dc.conflict_factor
+    supporting, conflicting, penalty = _lean(weights, readings, dc, leading)
 
     bull_f = max(bull - (penalty if leading == "BULLISH" else 0), 0)
     bear_f = max(bear - (penalty if leading == "BEARISH" else 0), 0)
@@ -128,6 +121,20 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
     reasons: list[str] = []
     no_trade_reason = None
 
+    # strategy rules (rule builder)
+    mode = cfg.rules.mode
+    rule_results: list[dict] = []
+    if mode != "off":
+        ctx = rule_engine.context(analysis, bull_f, bear_f, diff)
+        rule_results = [rule_engine.evaluate(r, ctx) for r in cfg.rules.rules if r.enabled]
+    fired = {a: [r["name"] for r in rule_results if r["matched"] and r["action"] == a]
+             for a in ("BUY_CALL", "BUY_PUT", "BLOCK")}
+    has_buy_rules = any(r["action"] != "BLOCK" for r in rule_results)
+    if mode == "only" and bool(fired["BUY_CALL"]) != bool(fired["BUY_PUT"]):
+        leading = "BULLISH" if fired["BUY_CALL"] else "BEARISH"
+        supporting, conflicting, _ = _lean(weights, readings, dc, leading)
+        lead_score = bull_f if leading == "BULLISH" else bear_f
+
     if hard:
         condition: Condition = "NO_TRADE"
         no_trade_reason = "; ".join(h.split(":", 1)[1] for h in hard)
@@ -136,6 +143,18 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
         condition = "NO_TRADE"
         no_trade_reason = "required parameter unavailable: " + ", ".join(missing_required)
         reasons.append(no_trade_reason)
+    elif mode == "only":
+        calls, puts = fired["BUY_CALL"], fired["BUY_PUT"]
+        if calls and puts:
+            condition = "NEUTRAL"
+            reasons.append(f"rules disagree: CALL ({', '.join(calls)}) and PUT ({', '.join(puts)}) both matched")
+        elif not calls and not puts:
+            condition = "NEUTRAL"
+            reasons.append("no BUY rule matched")
+        else:
+            condition = leading
+            reasons.append(f"rule {', '.join(calls or puts)} → BUY {'CALL' if calls else 'PUT'}")
+        cls = "QUALIFIED" if condition != "NEUTRAL" else "WATCH"
     elif diff < cfg.thresholds.min_score_difference:
         condition = "NEUTRAL"
         reasons.append(f"scores too close ({bull_f:.1f} vs {bear_f:.1f}, need a gap of "
@@ -159,9 +178,13 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
     confirmations = []
     directional = condition in ("BULLISH", "BEARISH")
     if directional:
-        if cls not in dc.entry_classes:
+        if mode != "only" and cls not in dc.entry_classes:
             nxt = cfg.thresholds.qualified
             confirmations.append(f"{leading.lower()} score {lead_score:.1f} must reach {nxt:.0f}")
+        if mode == "confirm" and has_buy_rules and not fired["BUY_CALL" if leading == "BULLISH" else "BUY_PUT"]:
+            confirmations.append(f"a BUY {'CALL' if leading == 'BULLISH' else 'PUT'} rule must match")
+        if fired["BLOCK"]:
+            confirmations.append("blocked by rule: " + ", ".join(fired["BLOCK"]))
         if not contract_ok:
             confirmations.append("contract: " + (f"suitability {cscore:.0f} < {cfg.thresholds.min_contract_score:.0f}"
                                                  if chosen else sel.get("reason", "no eligible contract")))
@@ -181,4 +204,21 @@ def decide(analysis: dict, cfg: StrategyConfig, trigger: str | None = None) -> D
         required_confirmations=confirmations, contract=chosen, contract_score=cscore, contract_ok=contract_ok,
         entry_permitted=entry, reasons=reasons, no_trade_reason=no_trade_reason, flags=flags, params=params,
         strategy_version=cfg.version, nifty_atr=(analysis.get("summary") or {}).get("nifty_atr"),
+        rule_mode=mode, rules=rule_results,
     )
+
+
+def _lean(weights: dict[str, float], readings: dict, dc, leading: str) -> tuple[list[str], list[str], float]:
+    """Parameters supporting `leading`, directional ones clearly favouring the other side, and their penalty."""
+    own, opp = ("bullish", "bearish") if leading == "BULLISH" else ("bearish", "bullish")
+    supporting, conflicting, penalty = [], [], 0.0
+    for p in weights:
+        r = readings.get(p)
+        if not r or not r["available"]:
+            continue
+        if r[own] >= dc.support_min and r[own] > r[opp]:
+            supporting.append(p)
+        if p in dc.directional and r[opp] >= dc.conflict_min_opposite and r[opp] > r[own]:
+            conflicting.append(p)
+            penalty += weights[p] * (r[opp] - r[own]) * dc.conflict_factor
+    return supporting, conflicting, penalty

@@ -21,10 +21,17 @@ RESTART_SECTIONS = {"timeframes": ["candles", "analysis"], "indicators": ["candl
 
 
 def flatten(d: Any, prefix: str = "") -> dict[str, Any]:
+    """Lists of mappings (strategy rules and their conditions) are flattened by position, so a diff
+    names the one setting that changed; other lists (e.g. target_rr) stay single values."""
     if isinstance(d, dict):
         out: dict[str, Any] = {}
         for k, v in d.items():
             out.update(flatten(v, f"{prefix}.{k}" if prefix else str(k)))
+        return out
+    if isinstance(d, list) and d and all(isinstance(x, dict) for x in d):
+        out = {}
+        for i, x in enumerate(d):
+            out.update(flatten(x, f"{prefix}.{i}"))
         return out
     return {prefix: d}
 

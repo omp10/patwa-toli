@@ -25,6 +25,17 @@ class AnalysisResult:
                 "flags": self.flags, "summary": self.summary}
 
 
+NIFTY_RULE_KEYS = ("ts", "open", "high", "low", "close", "ready", "wma_fast", "wma_slow", "ema_trend", "atr",
+                   "body_pct", "direction", "bullish_candle", "bearish_candle", "closes_above_prev_high",
+                   "closes_below_prev_low", "swing_high", "swing_low", "bos", "sweep")
+
+
+def _higher_trend(mtf: dict | None) -> str | None:
+    if not mtf:
+        return None
+    return ((mtf.get("views") or {}).get(mtf.get("higher")) or {}).get("trend")
+
+
 def run(x: AnalysisInputs, cfg: StrategyConfig) -> AnalysisResult:
     a = cfg.analysis
     ce = select("CE", x, cfg.contract, cfg.risk)
@@ -49,6 +60,10 @@ def run(x: AnalysisInputs, cfg: StrategyConfig) -> AnalysisResult:
                "chain_prev_ts": x.chain_prev_ts.isoformat() if x.chain_prev_ts else None,
                "atm_iv": x.atm_iv, "vix": x.vix, "realized_vol": x.realized_vol,
                "nifty_atr": (x.nifty or {}).get("atr"),   # active timeframe; used by the ATR stop
+               # candle values the strategy rules can test (app/strategy/rule_fields.py)
+               "nifty": {k: (x.nifty or {}).get(k) for k in NIFTY_RULE_KEYS} if x.nifty else None,
+               "future": {k: x.future.get(k) for k in ("close", "vwap", "rel_volume")} if x.future else None,
+               "higher_trend": _higher_trend(x.mtf),
                "available": [k for k, r in readings.items() if r.available],
                "unavailable": {k: r.reason for k, r in readings.items() if not r.available},
                "strategy_version": cfg.version}

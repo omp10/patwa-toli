@@ -153,6 +153,23 @@ execution:          # SOW 9.3 - simulation assumptions
     stamp_duty_buy_pct: 0.003
     gst_pct: 18                # on brokerage + exchange + SEBI fees
 
+rules:             # strategy rules, normally built on the Configuration page (Trading rules)
+  mode: "off"                  # off: the score decides | confirm: score + a matching BUY rule must agree | only: BUY rules decide
+  rules: []
+  # Example (fields: GET /api/config/rule-fields). A matching BLOCK rule stops new entries in every mode.
+  # rules:
+  #   - name: Trend pullback call
+  #     action: BUY_CALL           # BUY_CALL | BUY_PUT | BLOCK
+  #     match: all                 # all conditions, or any one
+  #     conditions:
+  #       - {field: nifty.close, op: ">", other: nifty.ema_trend}
+  #       - {field: future.rel_volume, op: ">=", value: 1.2}
+  #       - {field: time, op: ">=", value: "09:45"}
+  #   - name: No trades when VIX is high
+  #     action: BLOCK
+  #     conditions:
+  #       - {field: vix, op: ">", value: 22}
+
 backtest:          # SOW 12
   warmup_days: 5               # sessions replayed before the start date to warm indicators up
   timeframes: [3m, 5m, 10m]    # compared side by side; 10m is the primary profile (also 15m, 30m, 1h, 4h)

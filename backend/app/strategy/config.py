@@ -1,12 +1,14 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.candles.builder import TIMEFRAMES
+from app.strategy.rule_fields import FIELDS as RULE_FIELDS, OPS as RULE_OPS
 
 CONFIG_PATH = Path(__file__).with_name("strategy.yaml")
 
@@ -241,6 +243,76 @@ class BacktestConfig(BaseModel):
         return self
 
 
+RuleAction = Literal["BUY_CALL", "BUY_PUT", "BLOCK"]
+
+
+class RuleCondition(BaseModel):
+    """`field` compared with a fixed `value`, or with `other` (another number field)."""
+    model_config = ConfigDict(extra="forbid")
+    field: str
+    op: Literal[">", ">=", "<", "<=", "==", "!="]
+    value: bool | float | str | None = None
+    other: str | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        f = RULE_FIELDS.get(self.field)
+        if f is None:
+            raise ValueError(f"unknown field '{self.field}'")
+        if self.op not in RULE_OPS[f.kind]:
+            raise ValueError(f"'{self.op}' cannot be used with {f.label} (use {', '.join(RULE_OPS[f.kind])})")
+        if (self.value is None) == (self.other is None):
+            raise ValueError(f"{f.label}: give a value, or another field to compare with (not both)")
+        if self.other is not None:
+            o = RULE_FIELDS.get(self.other)
+            if o is None:
+                raise ValueError(f"unknown field '{self.other}'")
+            if f.kind != "number" or o.kind != "number":
+                raise ValueError(f"only numbers can be compared with another field ({f.label} vs {o.label})")
+            return self
+        v = self.value
+        if f.kind == "number" and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            raise ValueError(f"{f.label} needs a number, got {v!r}")
+        if f.kind == "yesno" and not isinstance(v, bool):
+            raise ValueError(f"{f.label} needs true or false, got {v!r}")
+        if f.kind == "choice" and v not in {o for o, _ in f.options}:
+            raise ValueError(f"{f.label} must be one of {', '.join(o for o, _ in f.options)}, got {v!r}")
+        if f.kind == "time":
+            if isinstance(v, (int, float)) and not isinstance(v, bool):   # YAML reads an unquoted 10:30 as 630
+                v = self.value = f"{int(v) // 60:02d}:{int(v) % 60:02d}"
+            if not isinstance(v, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
+                raise ValueError(f"{f.label} needs a time as HH:MM, got {v!r}")
+        return self
+
+
+class Rule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    enabled: bool = True
+    action: RuleAction
+    match: Literal["all", "any"] = "all"            # all conditions, or at least one
+    conditions: list[RuleCondition] = Field(min_length=1, max_length=20)
+
+
+class RulesConfig(BaseModel):
+    """off: the score decides (rules ignored). confirm: the score decides and a matching BUY rule for the same
+    direction must agree (when any BUY rule exists). only: BUY rules decide the direction; scores are shown
+    for information. In every mode a matching BLOCK rule stops new entries, and the safety checks (data
+    quality, VIX, contract liquidity, candle close, risk limits) still apply."""
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["off", "confirm", "only"] = "off"
+    rules: list[Rule] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def check(self):
+        names = [r.name.strip().lower() for r in self.rules]
+        if dup := sorted({n for n in names if names.count(n) > 1}):
+            raise ValueError(f"rule names must be unique: {', '.join(dup)}")
+        if self.mode == "only" and not any(r.enabled and r.action != "BLOCK" for r in self.rules):
+            raise ValueError("'rules only' needs at least one enabled BUY CALL or BUY PUT rule")
+        return self
+
+
 class StrategyConfig(BaseModel):
     version: str
     weights: Weights
@@ -254,6 +326,7 @@ class StrategyConfig(BaseModel):
     risk: Risk
     execution: Execution
     backtest: BacktestConfig = BacktestConfig()
+    rules: RulesConfig = RulesConfig()
 
 
 @lru_cache
