@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createChart, IChartApi, ISeriesApi, SeriesMarker, Time, UTCTimestamp } from "lightweight-charts";
 import { api } from "./api";
 import { useChartColors } from "./theme";
+import { Tabs } from "./ui";
 
 type Candle = { ts: string; open: number; high: number; low: number; close: number; volume: number };
 type Snap = { ts: string; wma_fast: number | null; wma_slow: number | null; ema_trend: number | null; vwap: number | null;
@@ -63,19 +64,22 @@ export function NiftyChart() {
   }, [tf, built]);
 
   return (
-    <div className="card">
-      <b>NIFTY 50</b>{" "}
-      {TFS.map(x => (
-        <button key={x} onClick={() => setTf(x)} style={{ marginLeft: 4, fontWeight: x === tf ? 700 : 400 }}>{x}</button>
-      ))}
-      <span style={{ fontSize: 11, opacity: 0.6, marginLeft: 12 }}>
-        <span style={{ color: "var(--accent-2)" }}>WMA3</span> · <span style={{ color: "var(--chart-pink)" }}>WMA10</span> ·{" "}
-        <span style={{ color: "var(--warn)" }}>EMA50</span> · completed candles only, IST
-      </span>
-      <div ref={box} style={{ marginTop: 8 }} />
-    </div>
+    <section className="card">
+      <div className="section-head">
+        <h2>NIFTY 50 chart</h2>
+        <Tabs value={tf} onChange={setTf} options={CHART_TFS.map(x => [x, x] as [string, string])} />
+        <span className="right muted" style={{ fontSize: 12 }}>
+          <span style={{ color: "var(--accent-2)" }}>━ WMA 3</span>&nbsp; <span style={{ color: "var(--chart-pink)" }}>━ WMA 10</span>&nbsp;{" "}
+          <span style={{ color: "var(--warn)" }}>━ EMA 50</span>
+        </span>
+      </div>
+      <div ref={box} />
+      <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Each candle = {tf}. Only finished candles are drawn. Times in IST.</div>
+    </section>
   );
 }
+
+const CHART_TFS = ["1m", "3m", "5m", "10m", "15m"];
 
 export function MtfTable() {
   const [m, setM] = useState<MTF | null>(null);
@@ -85,12 +89,12 @@ export function MtfTable() {
     const id = setInterval(load, 3000);
     return () => clearInterval(id);
   }, []);
-  if (!m) return <div className="card">Multi-timeframe: waiting for candle worker…</div>;
+  if (!m) return <div className="empty">Waiting for the candle engine…</div>;
   return (
-    <div className="card">
-      <b>Multi-timeframe</b>{" "}
-      <span style={{ color: color(m.aligned_direction) }}>{m.active} + {m.higher}: {m.aligned_direction}</span>
-      {m.conflicts.length > 0 && <span style={{ color: "var(--warn)" }}> · conflicts: {m.conflicts.join(", ")}</span>}
+    <div>
+      <div style={{ fontSize: 13 }}>Main {m.active} and higher {m.higher} together say:{" "}
+        <b style={{ color: color(m.aligned_direction) }}>{m.aligned_direction}</b>
+        {m.conflicts.length > 0 && <span style={{ color: "var(--warn)" }}> · disagree: {m.conflicts.join(", ")}</span>}</div>
       <table style={{ width: "100%", fontSize: 12, marginTop: 8, textAlign: "center" }}>
         <thead style={{ opacity: 0.6 }}><tr><th>TF</th><th>Trend</th><th>WMA3 vs 10</th><th>EMA50</th><th>VWAP (fut)</th>
           <th>Rel vol (fut)</th><th>Candle</th><th>Structure</th><th>Last close</th></tr></thead>

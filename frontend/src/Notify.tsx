@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
-import { BAD, GOOD, MUTED, btn, input, istDT, td, th } from "./ui";
+import { BAD, Details, GOOD, MUTED, btn, input, istDT, td, th } from "./ui";
 
 type ChannelPrefs = { enabled: boolean; min_level: string; types: string[] | null };
 type State = {
@@ -29,11 +29,13 @@ export function NotificationsPanel({ isAdmin }: { isAdmin: boolean }) {
     .then(r => { setMsg({ ok: true, text: `${what}: ${JSON.stringify(r)}` }); load(); })
     .catch(e => setMsg({ ok: false, text: e.message }));
   return (
-    <div className="card">
-      <b>Telegram and email notifications</b>
-      <div style={{ fontSize: 12, color: MUTED, margin: "4px 0 10px" }}>
-        Bot token, chat ids, SMTP server and recipients come from the server's .env file and are never shown here.
-        Each alert type must also be switched on in the list above.
+    <section className="card">
+      <Details title="Send alerts to Telegram or email" hint={!s.channels.telegram.configured && !s.channels.email.configured
+        ? "not set up on the server"
+        : [s.prefs.telegram.enabled && "Telegram on", s.prefs.email.enabled && "Email on"].filter(Boolean).join(" · ") || "both off"}>
+      <div style={{ fontSize: 12.5, color: MUTED, margin: "0 0 10px" }}>
+        The bot token, chat ids and email server are set in the server's .env file and never shown here.
+        An alert is sent only if it is also ticked under "Which alerts to send".
       </div>
       <table style={{ fontSize: 13, borderCollapse: "collapse" }}>
         <thead><tr><th style={th}>Channel</th><th style={th}>Server setup</th><th style={th}>Send</th><th style={th}>Minimum level</th><th style={th} /></tr></thead>
@@ -68,7 +70,7 @@ export function NotificationsPanel({ isAdmin }: { isAdmin: boolean }) {
       </div>
       {msg && <div style={{ fontSize: 12, marginTop: 8, color: msg.ok ? GOOD : BAD }}>{msg.text}</div>}
       <div style={{ marginTop: 14 }}>
-        <b style={{ fontSize: 13 }}>Recent deliveries</b>
+        <b style={{ fontSize: 13 }}>Recently sent</b>
         {log.length === 0 ? <div style={{ fontSize: 12, color: MUTED }}>None yet.</div> :
           <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse", marginTop: 4 }}>
             <thead><tr>{["Time", "Kind", "Channel", "To", "Status", "Tries", "Error"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
@@ -78,6 +80,7 @@ export function NotificationsPanel({ isAdmin }: { isAdmin: boolean }) {
               <td style={td}>{d.attempts}</td><td style={{ ...td, color: MUTED }}>{d.error ?? ""}</td></tr>)}</tbody>
           </table>}
       </div>
-    </div>
+      </Details>
+    </section>
   );
 }

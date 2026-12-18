@@ -54,6 +54,72 @@ export function Card({ title, right, children, style }: { title?: ReactNode; rig
   );
 }
 
+/** Collapsed by default: keeps expert-level detail one click away instead of on the page. */
+export function Details({ title, hint, children, open }: { title: ReactNode; hint?: ReactNode; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="more" open={open}>
+      <summary><span className="more-caret" />{title}{hint && <span className="more-hint">{hint}</span>}</summary>
+      <div className="more-body">{children}</div>
+    </details>
+  );
+}
+
+/** A row of mutually exclusive choices (filters, timeframes). */
+export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return <div className="tabs" role="tablist">
+    {options.map(([v, label]) => <button key={v} role="tab" aria-selected={v === value} className={v === value ? "on" : ""}
+      onClick={() => onChange(v)}>{label}</button>)}
+  </div>;
+}
+
+/** One coloured line that says what is wrong (or right) in plain words. */
+export function Banner({ tone, children }: { tone: "good" | "bad" | "warn" | "info"; children: ReactNode }) {
+  return <div className={`banner banner-${tone}`}>{children}</div>;
+}
+
+/** Big number tiles used at the top of pages. */
+export function Kpis({ children }: { children: ReactNode }) {
+  return <div className="kpis">{children}</div>;
+}
+export function Kpi({ label, children, sub, tone }: { label: string; children: ReactNode; sub?: ReactNode; tone?: "good" | "bad" | "warn" }) {
+  return <div className="kpi">
+    <div className="kpi-label">{label}</div>
+    <div className="kpi-value" style={{ color: tone ? `var(--${tone})` : undefined }}>{children}</div>
+    {sub && <div className="kpi-sub">{sub}</div>}
+  </div>;
+}
+
+/** Filled bar: how much of a limit is used. */
+export function Meter({ used, max, tone }: { used: number; max: number; tone?: "good" | "bad" | "warn" }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (used / max) * 100)) : 0;
+  const t = tone ?? (pct >= 80 ? "bad" : pct >= 50 ? "warn" : "good");
+  return <div className="meter"><div style={{ width: `${pct}%`, background: `var(--${t})` }} /></div>;
+}
+
+// ---- plain-language labels for engine codes ----
+export const SIGNAL: Record<string, { text: string; tone: "good" | "bad" | "warn" | undefined; help: string }> = {
+  BULLISH: { text: "Market looks UP", tone: "good", help: "Conditions favour buying a CALL." },
+  BEARISH: { text: "Market looks DOWN", tone: "bad", help: "Conditions favour buying a PUT." },
+  NEUTRAL: { text: "No clear direction", tone: "warn", help: "Waiting for more confirmation." },
+  NO_TRADE: { text: "Stay out", tone: undefined, help: "Conditions are not suitable for any trade." },
+};
+export const SETUP: Record<string, string> = { A_PLUS: "A+ setup", QUALIFIED: "Good setup", WATCH: "Watch only", NO_TRADE: "No setup" };
+export const EXIT: Record<string, string> = {
+  stop_loss: "Stop-loss hit", breakeven_stop: "Stopped at cost", trailing_stop: "Trailing stop hit",
+  target1: "Target 1 hit", target2: "Target 2 hit", time_exit: "Held too long", session_end: "Market closing",
+  market_condition: "Market turned unsafe", opposite_signal: "Signal reversed", technical_reversal: "Chart reversed",
+  kill_switch: "Kill switch", manual: "Closed by hand",
+};
+export const RULE: Record<string, string> = {
+  kill_switch: "Kill switch", market_data: "Bad market data", daily_loss_limit: "Daily loss limit reached",
+  entry_window: "Outside trading hours", max_positions: "Too many open trades", duplicate_contract: "Already holding this option",
+  duplicate_direction: "Already holding this direction", averaging_down: "No adding to a losing trade",
+  loss_cooldown: "Pause after losses", capital: "Not enough capital",
+};
+export const plain = (map: Record<string, string>, code?: string | null) =>
+  code ? map[code] ?? code.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "—";
+export const side = (d?: string | null) => d === "CE" || d === "CALL" ? "CALL" : d === "PE" || d === "PUT" ? "PUT" : d ?? "—";
+
 // ---- icons (stroke icons, inherit currentColor) ----
 const P = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 const svg = (d: ReactNode) => <svg viewBox="0 0 24 24" {...P}>{d}</svg>;

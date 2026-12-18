@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { REPLAY_KEY } from "./Reports";
+import { Details, SETUP, SIGNAL, ist, plain, side } from "./ui";
 
 type ParamScore = { parameter: string; weight: number; available: boolean; bullish_points: number; bearish_points: number };
 type Decision = {
@@ -14,24 +15,25 @@ type Row = { id: string; ts: string; condition: string; classification: string; 
   bearish_score: number; contract: string | null; entry_permitted: boolean; reasons: string[] };
 type Thresholds = { a_plus: number; qualified: number; watch: number; min_score_difference: number };
 
-const COND: Record<string, string> = { BULLISH: "var(--good)", BEARISH: "var(--bad)", NEUTRAL: "var(--warn)", NO_TRADE: "var(--text-muted)" };
-const CLS: Record<string, string> = { A_PLUS: "A+", QUALIFIED: "Qualified", WATCH: "Watch", NO_TRADE: "No trade" };
-const ist = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
+export const PARAM: Record<string, string> = {
+  open_interest: "Open Interest", heavyweights: "Big NIFTY stocks", india_vix: "India VIX", delta: "Delta",
+  gamma: "Gamma", theta: "Theta (time decay)", vega: "Vega (volatility)", atm_itm: "Option choice (ATM/ITM)", eps: "Chart entry signal",
+};
+const nice = (xs: string[]) => xs.map(x => PARAM[x] ?? x.replace(/_/g, " ")).join(", ");
 
-function ScoreBar({ label, v, color, t }: { label: string; v: number; color: string; t: Thresholds | null }) {
+function Score({ label, v, tone, t }: { label: string; v: number; tone: string; t: Thresholds | null }) {
   return (
-    <div style={{ marginBottom: 8 }}>
-      <div style={{ fontSize: 12, opacity: 0.7 }}>{label} <b style={{ color, fontSize: 18 }}>{v.toFixed(1)}</b></div>
-      <div style={{ position: "relative", background: "var(--surface-3)", height: 12, borderRadius: 6 }}>
-        <div style={{ background: color, height: 12, borderRadius: 6, width: `${Math.min(v, 100)}%` }} />
-        {t && [t.watch, t.qualified, t.a_plus].map(x => (
-          <div key={x} title={`${x}`} style={{ position: "absolute", left: `${x}%`, top: -2, bottom: -2, width: 1, background: "var(--text-2)", opacity: 0.6 }} />
-        ))}
+    <div className="score">
+      <div className="score-top"><span>{label}</span><b style={{ color: `var(--${tone})` }}>{v.toFixed(0)} / 100</b></div>
+      <div className="score-bar">
+        <div style={{ width: `${Math.min(v, 100)}%`, background: `var(--${tone})` }} />
+        {t && [t.qualified, t.a_plus].map(x => <div key={x} className="score-mark" style={{ left: `${x}%` }} title={`${x}`} />)}
       </div>
     </div>
   );
 }
 
+/** Dashboard: what the system thinks right now, in one sentence, with the evidence folded away. */
 export function DecisionPanel() {
   const [d, setD] = useState<Decision | null>(null);
   const [hist, setHist] = useState<Row[]>([]);
@@ -46,75 +48,76 @@ export function DecisionPanel() {
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, []);
-  if (!d) return <div className="card">Decision engine: waiting…</div>;
+  if (!d) return <div className="card empty">Waiting for the first signal…</div>;
+  const sig = SIGNAL[d.condition] ?? { text: d.condition, tone: undefined, help: "" };
   const provisional = !d.trigger.startsWith("close_");
+  const headline = d.entry_permitted && d.direction ? `BUY ${side(d.direction)}` : sig.text;
+  const tone = d.entry_permitted && d.direction ? (side(d.direction) === "CALL" ? "good" : "bad") : sig.tone;
   return (
-    <>
-      <div className="card" style={{ borderLeft: `6px solid ${COND[d.condition]}` }}>
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-          <div style={{ minWidth: 220 }}>
-            <div style={{ fontSize: 12, opacity: 0.6 }}>Decision · {d.timeframe} · {ist(d.ts)} {provisional && "· provisional"}</div>
-            <div style={{ fontSize: 28, fontWeight: 700, color: COND[d.condition] }}>
-              {d.condition.replace("_", " ")}{d.direction ? ` → BUY ${d.direction}` : ""}
-            </div>
-            <div style={{ fontSize: 14 }}>{CLS[d.classification]}</div>
-            <div style={{ marginTop: 8, fontSize: 14, fontWeight: 600, color: d.entry_permitted ? "var(--good)" : "var(--text-2)" }}>
-              {d.entry_permitted ? "✓ Paper entry permitted" : "Entry not permitted"}
-            </div>
-            {d.contract && <div style={{ fontSize: 12 }}>{d.contract.moneyness} {d.contract.quote.symbol} · suitability {d.contract_score?.toFixed(0)}</div>}
+    <section className="card" style={{ borderLeft: `4px solid ${tone ? `var(--${tone})` : "var(--border-strong)"}` }}>
+      <div className="section-head">
+        <h2>Signal right now</h2>
+        <span className="muted" style={{ fontSize: 12.5 }}>{d.timeframe} candle · {ist(d.ts)}{provisional ? " · candle still forming" : ""}</span>
+      </div>
+      <div className="signal">
+        <div>
+          <div className="signal-word" style={{ color: tone ? `var(--${tone})` : undefined }}>{headline}</div>
+          <div className="signal-sub">{d.entry_permitted && d.contract
+            ? <>Option: <b>{d.contract.quote.symbol}</b> ({d.contract.moneyness})</>
+            : sig.help}</div>
+          <div className="signal-entry" style={{ color: d.entry_permitted ? "var(--good)" : "var(--text-muted)" }}>
+            {d.entry_permitted ? "✓ A paper trade is allowed" : "✗ No trade now"} · {plain(SETUP, d.classification)}
           </div>
-          <div style={{ flex: 1, minWidth: 280 }}>
-            <ScoreBar label="Bullish" v={d.bullish_score} color="var(--good)" t={t} />
-            <ScoreBar label="Bearish" v={d.bearish_score} color="var(--bad)" t={t} />
-            <div style={{ fontSize: 12, opacity: 0.7 }}>
-              gap {d.score_difference.toFixed(1)}{t ? ` (min ${t.min_score_difference})` : ""}
-              {d.conflict_penalty > 0 && ` · conflict penalty −${d.conflict_penalty.toFixed(1)}`}
-            </div>
-          </div>
+          {d.required_confirmations.length > 0 &&
+            <div style={{ marginTop: 8, fontSize: 13, color: "var(--warn)" }}>Waiting for: {d.required_confirmations.join(", ")}</div>}
         </div>
-        <div style={{ fontSize: 13, marginTop: 10 }}>
-          {d.reasons.map(r => <div key={r}>• {r}</div>)}
-          {d.required_confirmations.length > 0 && (
-            <div style={{ marginTop: 6, color: "var(--warn)" }}>Waiting for: {d.required_confirmations.join(" · ")}</div>
-          )}
-          <div style={{ marginTop: 6, fontSize: 12, opacity: 0.75 }}>
-            Supporting: {d.supporting.join(", ") || "–"} · Conflicting: {d.conflicting.join(", ") || "–"}
-            {d.missing.length > 0 && ` · Missing: ${d.missing.join(", ")}`}
-          </div>
-        </div>
-        <table style={{ fontSize: 12, marginTop: 10, width: "100%", textAlign: "right" }}>
-          <thead style={{ opacity: 0.6 }}><tr><th style={{ textAlign: "left" }}>Parameter</th><th>Weight</th><th>Bullish pts</th><th>Bearish pts</th></tr></thead>
-          <tbody>
-            {d.params.map(p => (
-              <tr key={p.parameter} style={{ opacity: p.available ? 1 : 0.45 }}>
-                <td style={{ textAlign: "left" }}>{p.parameter}</td><td>{p.weight.toFixed(0)}</td>
-                <td style={{ color: "var(--good)" }}>{p.bullish_points.toFixed(1)}</td><td style={{ color: "var(--bad)" }}>{p.bearish_points.toFixed(1)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ fontSize: 11, opacity: 0.5, marginTop: 6 }}>
-          A+ is a strategy-defined quality band, not a probability of profit. Risk checks (Phase 6) can still veto any entry.
+        <div>
+          <Score label="Up score (buy CALL)" v={d.bullish_score} tone="good" t={t} />
+          <Score label="Down score (buy PUT)" v={d.bearish_score} tone="bad" t={t} />
+          {t && <div className="muted" style={{ fontSize: 12 }}>
+            A trade needs {t.qualified}+ (A+ at {t.a_plus}+) and a gap of {t.min_score_difference}+ between the two scores.</div>}
         </div>
       </div>
-      <div className="card">
-        <b>Confirmed decisions</b> <span style={{ fontSize: 12, opacity: 0.6 }}>(candle closes)</span>
-        <table style={{ width: "100%", fontSize: 12, marginTop: 8 }}>
-          <thead style={{ opacity: 0.6 }}><tr><th>Time</th><th>Condition</th><th>Band</th><th>Bull</th><th>Bear</th><th>Contract</th><th>Entry</th><th style={{ textAlign: "left" }}>Reason</th><th /></tr></thead>
-          <tbody>
-            {hist.map(h => (
-              <tr key={h.id} style={{ textAlign: "center" }}>
-                <td>{ist(h.ts)}</td><td style={{ color: COND[h.condition] }}>{h.condition}</td><td>{CLS[h.classification]}</td>
-                <td>{h.bullish_score.toFixed(0)}</td><td>{h.bearish_score.toFixed(0)}</td><td>{h.contract ?? "–"}</td>
-                <td>{h.entry_permitted ? "✓" : ""}</td><td style={{ textAlign: "left", opacity: 0.75 }}>{h.reasons[0]}</td>
-                <td><button title="Replay this decision" style={{ fontSize: 11, cursor: "pointer" }}
-                  onClick={() => { sessionStorage.setItem(REPLAY_KEY, h.id); location.hash = "reports"; }}>replay</button></td>
-              </tr>
-            ))}
-          </tbody>
+      {d.reasons.length > 0 && <ul className="why">{d.reasons.slice(0, 3).map(r => <li key={r}>{r}</li>)}</ul>}
+
+      <Details title="How this score was made" hint="points from each of the 10 checks">
+        <div style={{ fontSize: 13, marginBottom: 8 }}>
+          <div><span className="muted">Agree with the signal:</span> {nice(d.supporting) || "—"}</div>
+          <div><span className="muted">Disagree:</span> {nice(d.conflicting) || "—"}
+            {d.conflict_penalty > 0 && <span className="muted"> (score reduced by {d.conflict_penalty.toFixed(1)})</span>}</div>
+          {d.missing.length > 0 && <div><span className="muted">No data:</span> {nice(d.missing)}</div>}
+        </div>
+        <table>
+          <thead><tr><th>Check</th><th className="num-r">Max points</th><th className="num-r">Up points</th><th className="num-r">Down points</th></tr></thead>
+          <tbody>{d.params.map(p => (
+            <tr key={p.parameter} style={{ opacity: p.available ? 1 : 0.45 }}>
+              <td>{PARAM[p.parameter] ?? p.parameter}{!p.available && " (no data)"}</td><td className="num-r">{p.weight.toFixed(0)}</td>
+              <td className="num-r" style={{ color: "var(--good)" }}>{p.bullish_points.toFixed(1)}</td>
+              <td className="num-r" style={{ color: "var(--bad)" }}>{p.bearish_points.toFixed(1)}</td>
+            </tr>))}</tbody>
         </table>
-        {!hist.length && <div style={{ opacity: 0.6, fontSize: 12 }}>None yet: the first appears when a {d.timeframe} candle closes.</div>}
-      </div>
-    </>
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+          "A+" is a quality band set by the strategy, not a promise of profit. Safety rules can still block any trade.</div>
+      </Details>
+
+      <Details title="Recent signals" hint="one per closed candle">
+        {!hist.length ? <div className="empty">None yet: the first appears when a {d.timeframe} candle closes.</div> : (
+          <table>
+            <thead><tr><th>Time</th><th>Signal</th><th>Setup</th><th className="num-r">Up</th><th className="num-r">Down</th>
+              <th>Trade?</th><th>Main reason</th><th /></tr></thead>
+            <tbody>{hist.map(h => (
+              <tr key={h.id}>
+                <td>{ist(h.ts)}</td>
+                <td style={{ color: SIGNAL[h.condition]?.tone ? `var(--${SIGNAL[h.condition].tone})` : undefined }}>{SIGNAL[h.condition]?.text ?? h.condition}</td>
+                <td>{plain(SETUP, h.classification)}</td>
+                <td className="num-r">{h.bullish_score.toFixed(0)}</td><td className="num-r">{h.bearish_score.toFixed(0)}</td>
+                <td>{h.entry_permitted ? `✓ ${h.contract ?? ""}` : "—"}</td>
+                <td className="muted">{h.reasons[0]}</td>
+                <td><button className="btn-ghost" title="Re-run this signal from its saved data"
+                  onClick={() => { sessionStorage.setItem(REPLAY_KEY, h.id); location.hash = "reports"; }}>Replay</button></td>
+              </tr>))}</tbody>
+          </table>)}
+      </Details>
+    </section>
   );
 }

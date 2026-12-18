@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
 import { Breakdown, SeriesChart } from "./Performance";
-import { BAD, GOOD, MUTED, Pnl, Stat, WARN, btn, inr, input, istDT, num, table, td, th } from "./ui";
+import { BAD, Banner, Details, EXIT, GOOD, Kpi, Kpis, MUTED, Pnl, RULE, SETUP, Stat, Tabs, WARN, inr, input, istDT, num, plain, table, td, th } from "./ui";
 
 type Brief = { trades: number; win_rate: number | null; net_pnl: number; gross_pnl: number; total_costs: number;
   profit_factor: number | null; expectancy: number | null; avg_r: number | null; max_drawdown: number;
@@ -78,17 +78,25 @@ function NewRun({ onCreated }: { onCreated: () => void }) {
     send("/api/backtests", "POST", { ...f, timeframes: tfs, overrides,
       strategy_version_id: ver ? Number(ver) : null }).then(() => { setErr(""); onCreated(); }).catch(e => setErr(String(e)));
   };
-  return <div className="card">
-    <b>New backtest</b>
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "10px 0", fontSize: 13 }}>
-      <input style={{ ...input, width: 180 }} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-      <span style={{ opacity: 0.6 }}>from</span><input type="date" style={input} value={f.from} onChange={e => setF({ ...f, from: e.target.value })} />
-      <span style={{ opacity: 0.6 }}>to</span><input type="date" style={input} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} />
-      <span style={{ opacity: 0.6, marginLeft: 8 }}>timeframes</span>
-      {TFS.map(t => <label key={t}><input type="checkbox" checked={tfs.includes(t)}
-        onChange={() => setTfs(x => x.includes(t) ? x.filter(y => y !== t) : [...x, t])} /> {t}</label>)}
-      <select style={btn} value={ver} onChange={e => setVer(e.target.value)}>
-        <option value="">Active strategy version</option>
+  const days = cov.filter(c => Object.keys(c.chain_snapshots).length).length;
+  const tfBox = (t: string) => <label key={t} style={{ fontSize: 13 }}><input type="checkbox" checked={tfs.includes(t)}
+    onChange={() => setTfs(x => x.includes(t) ? x.filter(y => y !== t) : [...x, t])} /> {t}</label>;
+  return <section className="card">
+    <div className="section-head"><h2>Test the strategy on past days</h2>
+      <span className="muted" style={{ fontSize: 12.5 }}>{days} day{days === 1 ? "" : "s"} of option data available</span></div>
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+      <label>Name <input style={{ width: 170 }} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
+      <label>From <input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></label>
+      <label>To <input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label>
+      <span className="muted">Candle size:</span>{["3m", "5m", "10m", "15m"].map(tfBox)}
+      <button className="btn-primary" disabled={!tfs.length} onClick={submit}>Run test</button>
+    </div>
+    {err && <div style={{ marginTop: 10 }}><Banner tone="bad">{err}</Banner></div>}
+    <Details title="Advanced settings" hint="change thresholds or risk just for this test, validation split…">
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 10, fontSize: 13 }}>
+      <span className="muted">Other candle sizes:</span>{TFS.filter(t => !["3m", "5m", "10m", "15m"].includes(t)).map(tfBox)}
+      <select value={ver} onChange={e => setVer(e.target.value)}>
+        <option value="">Current strategy settings</option>
         {versions.map(v => <option key={v.id} value={v.id}>#{v.id} {v.version} ({v.source})</option>)}</select>
     </div>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
@@ -106,17 +114,13 @@ function NewRun({ onCreated }: { onCreated: () => void }) {
     <textarea style={{ ...input, width: "100%", height: 54, marginTop: 10, fontFamily: "monospace", fontSize: 12 }}
       placeholder='Advanced overrides as JSON, e.g. {"weights": {"open_interest": 25, "eps": 15}, "contract": {"max_premium": 400}}'
       value={json} onChange={e => setJson(e.target.value)} />
-    <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
-      <button style={{ ...btn, background: "var(--accent)" }} disabled={!tfs.length} onClick={submit}>Run backtest</button>
-      {err && <span style={{ color: BAD }}>{err}</span>}
-    </div>
-    <details style={{ marginTop: 10, fontSize: 12 }}><summary style={{ cursor: "pointer", opacity: 0.8 }}>
-      Data available ({cov.filter(c => Object.keys(c.chain_snapshots).length).length} sessions with option-chain history)</summary>
-      <table style={table}><thead><tr><th style={th}>Date</th><th style={th}>NIFTY 1m rows (raw)</th><th style={th}>Chain snapshots</th></tr></thead>
+    </Details>
+    <Details title="Which days have data" hint={`${days} with option-chain history`}>
+      <table style={table}><thead><tr><th style={th}>Date</th><th style={th}>NIFTY minutes</th><th style={th}>Option-chain snapshots</th></tr></thead>
         <tbody>{cov.slice(0, 40).map(c => <tr key={c.date}><td style={td}>{c.date}</td><td style={td}>{c.nifty_minutes}</td>
           <td style={td}>{Object.entries(c.chain_snapshots).map(([s, n]) => `${n} ${s}`).join(", ") || "none"}</td></tr>)}</tbody></table>
-    </details>
-  </div>;
+    </Details>
+  </section>;
 }
 
 function RunDetail({ id }: { id: string }) {
@@ -136,60 +140,81 @@ function RunDetail({ id }: { id: string }) {
   const uniq = (iso: string) => { let x = Math.floor(Date.parse(iso) / 1000) + 19800; while (seen.has(x)) x++; seen.add(x); return x; };
   const equity = t ? t.equity_curve.map(e => ({ time: uniq(e.ts), value: e.equity })) : [];
   return <>
-    {res.warnings.map(w => <div key={w} className="card" style={{ color: WARN, padding: 10 }}>⚠ {w}</div>)}
-    <div className="card"><b>Timeframe comparison</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
-      ({r.params.from} → {r.params.to}, strategy {r.strategy_version}, data: {res.data_sources.join(", ") || "none"})</span>
-      <Compare label="Timeframe" rows={(r.comparison ?? []).map(c => ({ ...c, label: `${c.timeframe} (${c.signals} signals)` }))} />
-      {!!r.params.override_changes?.length && <div style={{ fontSize: 12, marginTop: 8, opacity: 0.85 }}>Overrides: {r.params.override_changes
-        .map(c => `${c.path} ${JSON.stringify(c.old)} → ${JSON.stringify(c.new)}`).join(" · ")}</div>}
-    </div>
-    <nav style={{ display: "flex", gap: 4, marginBottom: 12 }}>{Object.keys(res.timeframes).map(x =>
-      <button key={x} style={{ ...btn, background: x === tf ? "var(--accent)" : btn.background }} onClick={() => setTf(x)}>{x}</button>)}</nav>
-    {t && <>
-      <div className="card" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-        <Stat label="Net P&L"><Pnl v={s.net_pnl} /></Stat><Stat label="Gross P&L"><Pnl v={s.gross_pnl} /></Stat>
-        <Stat label="Charges">{inr(s.total_costs)}</Stat><Stat label="Trades">{s.trades}</Stat>
-        <Stat label="Won / lost">{s.wins} / {s.losses}</Stat><Stat label="Win rate">{s.win_rate == null ? "—" : `${s.win_rate}%`}</Stat>
-        <Stat label="Profit factor">{num(s.profit_factor)}</Stat><Stat label="Expectancy"><Pnl v={s.expectancy} /></Stat>
-        <Stat label="Avg R" hint="Net P&L per trade in multiples of its initial risk">{num(s.avg_r)}</Stat>
-        <Stat label="Max drawdown">{inr(s.max_drawdown)}</Stat><Stat label="Max losses in a row">{s.max_consecutive_losses}</Stat>
-        <Stat label="Avg hold">{s.avg_holding_minutes == null ? "—" : `${s.avg_holding_minutes}m`}</Stat>
-        <Stat label="Decisions evaluated">{t.decisions_evaluated}</Stat>
+    {res.warnings.map(w => <Banner key={w} tone="warn">{w}</Banner>)}
+    <section className="card">
+      <div className="section-head"><h2>Result: {r.name}</h2>
+        <span className="muted" style={{ fontSize: 12.5 }}>{r.params.from} → {r.params.to}</span>
+        <div className="right"><Tabs value={tf} onChange={setTf} options={Object.keys(res.timeframes).map(x => [x, `${x} candles`] as [string, string])} /></div>
       </div>
-      <SeriesChart label={`Equity, ${tf} (after costs)`} kind="line" points={equity} />
+      {t && <Kpis>
+        <Kpi label="Total profit / loss" sub={`after ₹${inr(s.total_costs)} charges`}><Pnl v={s.net_pnl} /></Kpi>
+        <Kpi label="Trades" sub={`${s.wins ?? 0} won · ${s.losses ?? 0} lost`}>{s.trades ?? 0}</Kpi>
+        <Kpi label="Win rate">{s.win_rate == null ? "—" : `${s.win_rate}%`}</Kpi>
+        <Kpi label="Biggest fall">₹{inr(s.max_drawdown)}</Kpi>
+      </Kpis>}
+      <Details title="Compare candle sizes" hint="the same days tested on each timeframe">
+        <Compare label="Timeframe" rows={(r.comparison ?? []).map(c => ({ ...c, label: `${c.timeframe} (${c.signals} signals)` }))} />
+        <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Strategy {r.strategy_version} · data: {res.data_sources.join(", ") || "none"}</div>
+        {!!r.params.override_changes?.length && <div style={{ fontSize: 12, marginTop: 4 }}>Changed for this test: {r.params.override_changes
+          .map(c => `${c.path} ${JSON.stringify(c.old)} → ${JSON.stringify(c.new)}`).join(" · ")}</div>}
+      </Details>
+    </section>
+    {t && <>
+      <SeriesChart label={`Account value, ${tf} (after charges)`} kind="line" points={equity} />
+      <section className="card">
+      <Details title="All numbers" hint="profit factor, average R, streaks…">
+      <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+        <Stat label="Before charges"><Pnl v={s.gross_pnl} /></Stat>
+        <Stat label="Profit factor" hint="Total won ÷ total lost. Above 1 means profitable.">{num(s.profit_factor)}</Stat>
+        <Stat label="Average per trade"><Pnl v={s.expectancy} /></Stat>
+        <Stat label="Average R" hint="Profit per trade as a multiple of the money risked">{num(s.avg_r)}</Stat>
+        <Stat label="Worst losing streak">{s.max_consecutive_losses}</Stat>
+        <Stat label="Average time held">{s.avg_holding_minutes == null ? "—" : `${s.avg_holding_minutes} min`}</Stat>
+        <Stat label="Signals checked">{t.decisions_evaluated}</Stat>
+      </div>
+      </Details>
+      <Details title="Which trades work best" hint="by market condition, setup, CALL/PUT…">
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-        <Breakdown title="Market condition (session)" g={t.by_market_condition} />
+        <Breakdown title="Market condition" g={t.by_market_condition} />
         <Breakdown title="Setup" g={t.by_classification} /><Breakdown title="Expiry" g={t.by_expiry_type} />
-        <Breakdown title="CALL vs PUT" g={t.by_direction} /><Breakdown title="Exit type" g={t.by_exit_reason} />
-        <div className="card" style={{ flex: 1, minWidth: 220 }}><b>Entries blocked by risk rules</b>
-          {Object.keys(t.entries_blocked).length === 0 ? <div style={{ opacity: 0.6 }}>None</div> :
-            Object.entries(t.entries_blocked).map(([k, n]) => <div key={k} style={{ fontSize: 13 }}>{k}: {n}</div>)}
+        <Breakdown title="CALL vs PUT" g={t.by_direction} /><Breakdown title="How it closed" g={t.by_exit_reason} />
+        <div className="card" style={{ flex: 1, minWidth: 220 }}><b>Trades blocked by safety rules</b>
+          {Object.keys(t.entries_blocked).length === 0 ? <div className="empty">None</div> :
+            Object.entries(t.entries_blocked).map(([k, n]) => <div key={k} style={{ fontSize: 13 }}>{plain(RULE, k)}: {n}</div>)}
           {Object.entries(t.orders_rejected).map(([k, n]) => <div key={k} style={{ fontSize: 13, color: WARN }}>rejected ({k}): {n}</div>)}</div>
       </div>
-      {v && <div className="card"><b>Validation</b> <span style={{ fontSize: 12, opacity: 0.6 }}>
-        in-sample {res.validation.in_sample.from ?? "—"} → {res.validation.in_sample.to ?? "—"} ·
-        out-of-sample {res.validation.out_of_sample.from ?? "—"} → {res.validation.out_of_sample.to ?? "—"}</span>
+      </Details>
+      {v && <Details title="Does it hold up on unseen days?" hint="in-sample vs out-of-sample and walk-forward">
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
+          Tuned on {res.validation.in_sample.from ?? "—"} → {res.validation.in_sample.to ?? "—"}, checked on{" "}
+          {res.validation.out_of_sample.from ?? "—"} → {res.validation.out_of_sample.to ?? "—"}. Similar numbers on both = more trustworthy.</div>
         <Compare label="Period" rows={[{ label: "In-sample", ...v.in_sample }, { label: "Out-of-sample", ...v.out_of_sample },
           ...(res.live_comparison && tf === res.live_comparison.timeframe ? [{ label: "Live paper (same dates)", ...res.live_comparison.paper }] : [])]} />
         {v.walk_forward.length > 1 && <><div style={{ marginTop: 10, fontSize: 13 }}>Walk-forward windows</div>
           <Compare label="Window" rows={v.walk_forward.map(w => ({ ...w, label: `${w.from} → ${w.to}` }))} /></>}
-      </div>}
-      <div className="card" style={{ overflowX: "auto" }}><b>Trades ({tf})</b>
-        <table style={table}><thead><tr>{["Entry", "Contract", "Dir", "Qty", "Entry ₹", "Exit", "Exit ₹", "Reason", "Setup",
-          "Session", "Charges", "Net"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+      </Details>}
+      <Details title="Every trade in this test" hint={`${trades.length} trades`}>
+        <div style={{ overflowX: "auto" }}>
+        <table style={table}><thead><tr>{["Bought", "Option", "Qty", "Buy price", "Sold", "Sell price", "Why it closed", "Setup",
+          "Day type", "Net"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
           <tbody>{trades.map(x => <tr key={x.id}><td style={td}>{istDT(x.entry_ts)}</td><td style={td}>{x.symbol}</td>
-            <td style={td}>{x.direction}</td><td style={td}>{x.qty}</td><td style={td}>{num(x.entry_price)}</td>
-            <td style={td}>{istDT(x.exit_ts)}</td><td style={td}>{num(x.exit_price)}</td><td style={td}>{x.exit_reason}</td>
-            <td style={td}>{x.classification}</td><td style={{ ...td, fontSize: 11 }}>{x.market_conditions.join(", ")}</td>
-            <td style={td}>{num(x.charges, 0)}</td><td style={td}><Pnl v={x.realized_pnl} /></td></tr>)}</tbody></table></div>
+            <td style={td}>{x.qty}</td><td style={td}>₹{num(x.entry_price)}</td>
+            <td style={td}>{istDT(x.exit_ts)}</td><td style={td}>₹{num(x.exit_price)}</td><td style={td}>{plain(EXIT, x.exit_reason)}</td>
+            <td style={td}>{plain(SETUP, x.classification)}</td><td style={{ ...td, fontSize: 11.5 }}>{x.market_conditions.join(", ")}</td>
+            <td style={td}><Pnl v={x.realized_pnl} /></td></tr>)}</tbody></table></div>
+      </Details>
+      <Details title="Days tested" hint={Object.entries(res.coverage).map(([k, n]) => `${k.replace(/_/g, " ")} ${n}`).join(" · ")}>
+        <div style={{ fontSize: 12.5 }}>{res.sessions.map(x => <div key={x.date}>{x.date}: {x.conditions.join(", ") || "—"}</div>)}</div>
+      </Details>
+      </section>
     </>}
-    <div className="card"><b>Sessions</b> <span style={{ fontSize: 12, opacity: 0.6 }}>coverage: {Object.entries(res.coverage)
-      .map(([k, n]) => `${k.replace(/_/g, " ")} ${n}`).join(" · ")}</span>
-      <div style={{ fontSize: 12, marginTop: 6 }}>{res.sessions.map(x => <div key={x.date}>{x.date}: {x.conditions.join(", ") || "—"}</div>)}</div></div>
   </>;
 }
 
-/** SOW 12: configure, run and compare backtests. */
+const STATUS_TEXT: Record<string, string> = { done: "Finished", failed: "Failed", running: "Running", queued: "Waiting",
+  cancelling: "Stopping", cancelled: "Stopped" };
+
+/** Backtest: run a test in one row; past tests below; click one to see its result. */
 export function BacktestPage({ canRun, isAdmin }: { canRun: boolean; isAdmin: boolean }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -197,25 +222,26 @@ export function BacktestPage({ canRun, isAdmin }: { canRun: boolean; isAdmin: bo
   useEffect(() => { load(); const i = setInterval(load, 3000); return () => clearInterval(i); }, []);
   return <>
     {canRun && <NewRun onCreated={load} />}
-    <div className="card"><b>Runs</b>
-      <table style={table}><thead><tr>{["Created", "Name", "Range", "Timeframes", "Strategy", "Status", "Primary result", ""]
+    <section className="card">
+      <div className="section-head"><h2>Past tests</h2><span className="muted" style={{ fontSize: 12.5 }}>Click one to see its result</span></div>
+      {runs.length === 0 ? <div className="empty">No tests yet.</div> :
+      <table style={table}><thead><tr>{["When", "Name", "Days", "Status", "Result", ""]
         .map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{runs.map(r => {
           const best = r.comparison?.find(c => c.timeframe === "10m") ?? r.comparison?.[0];
-          return <tr key={r.id} style={{ cursor: "pointer", background: open === r.id ? "var(--surface-2)" : undefined }}
+          return <tr key={r.id} className="clickable" style={{ background: open === r.id ? "var(--surface-2)" : undefined }}
             onClick={() => setOpen(open === r.id ? null : r.id)}>
-            <td style={td}>{istDT(r.created_at)}</td><td style={td}>{r.name}</td><td style={td}>{r.params.from} → {r.params.to}</td>
-            <td style={td}>{r.params.timeframes.join(", ")}</td><td style={td}>{r.strategy_version}</td>
-            <td style={{ ...td, color: STATUS[r.status] }}>{r.status}{r.status === "running" && ` ${r.progress}%`}</td>
-            <td style={td}>{best ? <>{best.timeframe}: {best.trades} trades, <Pnl v={best.net_pnl} /></> : r.error ? <span style={{ color: BAD }}>{r.error.slice(0, 60)}</span> : "—"}</td>
+            <td style={td}>{istDT(r.created_at)}</td><td style={td}><b>{r.name}</b></td><td style={td}>{r.params.from} → {r.params.to}</td>
+            <td style={{ ...td, color: STATUS[r.status] }}>{STATUS_TEXT[r.status] ?? r.status}{r.status === "running" && ` ${r.progress}%`}</td>
+            <td style={td}>{best ? <>{best.trades} trades, <Pnl v={best.net_pnl} /> <span className="muted">({best.timeframe})</span></>
+              : r.error ? <span style={{ color: BAD }}>{r.error.slice(0, 60)}</span> : "—"}</td>
             <td style={td} onClick={e => e.stopPropagation()}>
-              {canRun && ["queued", "running"].includes(r.status) && <button style={btn} onClick={() => send(`/api/backtests/${r.id}/cancel`, "POST").then(load)}>Cancel</button>}
-              {isAdmin && !["running", "cancelling"].includes(r.status) && <button style={btn} onClick={() =>
-                confirm(`Delete backtest "${r.name}" and its trades?`) && send(`/api/backtests/${r.id}`, "DELETE").then(load)}>Delete</button>}
+              {canRun && ["queued", "running"].includes(r.status) && <button onClick={() => send(`/api/backtests/${r.id}/cancel`, "POST").then(load)}>Stop</button>}
+              {isAdmin && !["running", "cancelling"].includes(r.status) && <button className="btn-ghost" onClick={() =>
+                confirm(`Delete test "${r.name}" and its trades?`) && send(`/api/backtests/${r.id}`, "DELETE").then(load)}>Delete</button>}
             </td></tr>;
-        })}</tbody></table>
-      {runs.length === 0 && <div style={{ opacity: 0.6 }}>No backtests yet</div>}
-    </div>
+        })}</tbody></table>}
+    </section>
     {open && <RunDetail key={open} id={open} />}
   </>;
 }

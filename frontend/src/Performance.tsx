@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createChart, type IChartApi, type UTCTimestamp } from "lightweight-charts";
 import { api } from "./api";
 import { useChartColors } from "./theme";
-import { BAD, Pnl, Stat, btn, inr, input, num, table, td, th } from "./ui";
+import { Banner, Details, Kpi, Kpis, Pnl, Stat, inr, num, table, td, th } from "./ui";
 
 type Group = { trades: number; wins: number; net: number; win_rate: number | null };
 type Perf = {
@@ -60,7 +60,7 @@ export function Breakdown({ title, g }: { title: string; g: Record<string, Group
   </div>;
 }
 
-/** SOW 11.8 performance dashboard with the 11.9 filters. */
+/** Results: four headline numbers and the equity curve; the rest is folded. */
 export function PerformancePage() {
   const HEX = useChartColors();
   const [f, setF] = useState<Record<string, string>>({});
@@ -80,47 +80,63 @@ export function PerformancePage() {
   seen.clear();
   const dd = p ? p.equity_curve.map(e => ({ time: uniq(e.ts), value: e.drawdown })) : [];
   const daily = p ? p.daily.map(d => ({ time: Date.parse(`${d.date}T00:00:00Z`) / 1000, value: d.pnl, color: d.pnl >= 0 ? HEX.good : HEX.bad })) : [];
+  const pick = (k: string) => <select key={k} value={f[k] ?? ""} onChange={e => set(k, e.target.value)}>
+    <option value="">{LABEL[k]}: all</option>{(opts[k] ?? []).map(o => <option key={o} value={o}>{o}</option>)}</select>;
+  const extra = Object.keys(LABEL).filter(k => k !== "direction" && k !== "classification");
   return <>
-    <div className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
-      <span style={{ opacity: 0.6 }}>From</span><input type="date" style={input} value={f.from ?? ""} onChange={e => set("from", e.target.value)} />
-      <span style={{ opacity: 0.6 }}>to</span><input type="date" style={input} value={f.to ?? ""} onChange={e => set("to", e.target.value)} />
-      {Object.keys(LABEL).map(k => <select key={k} style={btn} value={f[k] ?? ""} onChange={e => set(k, e.target.value)}>
-        <option value="">{LABEL[k]}: all</option>{(opts[k] ?? []).map(o => <option key={o} value={o}>{o}</option>)}</select>)}
-      {Object.values(f).some(Boolean) && <button style={btn} onClick={() => setF({})}>Clear</button>}
-    </div>
-    {err && <div className="card" style={{ color: BAD }}>{err}</div>}
-    <div className="card" style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-      <Stat label="Net P&L"><Pnl v={s.net_pnl} /></Stat>
-      <Stat label="Signals" hint="Confirmed BUY CALL / BUY PUT decisions">{s.signals ?? "—"}</Stat>
-      <Stat label="Paper trades">{s.trades ?? 0}</Stat>
-      <Stat label="Won / lost">{s.wins ?? 0} / {s.losses ?? 0}</Stat>
-      <Stat label="Win rate">{s.win_rate == null ? "—" : `${s.win_rate}%`}</Stat>
-      <Stat label="Avg profit"><Pnl v={s.avg_profit} /></Stat>
-      <Stat label="Avg loss"><Pnl v={s.avg_loss} /></Stat>
-      <Stat label="Profit factor" hint="Gross wins / gross losses">{num(s.profit_factor)}</Stat>
-      <Stat label="Expectancy" hint="Average net P&L per trade"><Pnl v={s.expectancy} /></Stat>
-      <Stat label="Max drawdown">{inr(s.max_drawdown)} <span style={{ fontSize: 12, opacity: 0.6 }}>({num(s.max_drawdown_pct)}%)</span></Stat>
-      <Stat label="Max wins / losses in a row">{s.max_consecutive_wins ?? 0} / {s.max_consecutive_losses ?? 0}</Stat>
-      <Stat label="Avg holding">{s.avg_holding_minutes == null ? "—" : `${s.avg_holding_minutes} min`}</Stat>
-      <Stat label="Transaction costs">{inr(s.total_costs)}</Stat>
-      <Stat label="Return on capital">{s.return_pct == null ? "—" : `${s.return_pct}%`}</Stat>
-    </div>
-    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-      <SeriesChart label="Equity (after costs)" kind="line" points={equity} />
-      <SeriesChart label="Drawdown from peak" kind="area" points={dd} />
-    </div>
-    <SeriesChart label="Daily net P&L" kind="bars" points={daily} height={180} />
-    {p && <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-      <Breakdown title="CALL vs PUT" g={p.by_direction} />
-      <Breakdown title="Setup" g={p.by_classification} />
-      <Breakdown title="Exit type" g={p.by_exit_reason} />
-      <Breakdown title="Market condition" g={p.by_condition} />
-      <Breakdown title="Timeframe" g={p.by_timeframe} />
-      <Breakdown title="Expiry type" g={p.by_expiry_type} />
-      <Breakdown title="Entry hour (IST)" g={p.by_hour} />
-      <Breakdown title="Strategy version" g={p.by_strategy_version} />
-    </div>}
-    {p && p.daily.length > 0 && <div className="card"><b>Daily P&L (table)</b>
-      <table style={table}><tbody>{p.daily.map(d => <tr key={d.date}><td style={td}>{d.date}</td><td style={td}><Pnl v={d.pnl} /></td></tr>)}</tbody></table></div>}
+    <section className="card">
+      <div className="section-head" style={{ marginBottom: 0 }}>
+        <span className="muted" style={{ fontSize: 13 }}>From</span><input type="date" value={f.from ?? ""} onChange={e => set("from", e.target.value)} />
+        <span className="muted" style={{ fontSize: 13 }}>to</span><input type="date" value={f.to ?? ""} onChange={e => set("to", e.target.value)} />
+        {pick("direction")}{pick("classification")}
+        {Object.values(f).some(Boolean) && <button className="btn-ghost" onClick={() => setF({})}>Clear filters</button>}
+      </div>
+      <Details title="More filters" hint="timeframe, market condition, exit type…">
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{extra.map(pick)}</div>
+      </Details>
+    </section>
+    {err && <Banner tone="bad">{err}</Banner>}
+    <section className="card">
+      <Kpis>
+        <Kpi label="Total profit / loss" sub={s.return_pct == null ? undefined : `${s.return_pct}% of capital`}><Pnl v={s.net_pnl} /></Kpi>
+        <Kpi label="Trades" sub={`${s.wins ?? 0} won · ${s.losses ?? 0} lost`}>{s.trades ?? 0}</Kpi>
+        <Kpi label="Win rate" sub="share of trades that made money">{s.win_rate == null ? "—" : `${s.win_rate}%`}</Kpi>
+        <Kpi label="Biggest fall" sub="largest drop from a high point">₹{inr(s.max_drawdown)}</Kpi>
+      </Kpis>
+      <Details title="All numbers" hint="average win and loss, profit factor, costs…">
+        <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+          <Stat label="Signals" hint="Confirmed BUY CALL / BUY PUT decisions">{s.signals ?? "—"}</Stat>
+          <Stat label="Average win"><Pnl v={s.avg_profit} /></Stat>
+          <Stat label="Average loss"><Pnl v={s.avg_loss} /></Stat>
+          <Stat label="Profit factor" hint="Total won ÷ total lost. Above 1 means profitable.">{num(s.profit_factor)}</Stat>
+          <Stat label="Average per trade"><Pnl v={s.expectancy} /></Stat>
+          <Stat label="Biggest fall %">{num(s.max_drawdown_pct)}%</Stat>
+          <Stat label="Best / worst streak">{s.max_consecutive_wins ?? 0} wins / {s.max_consecutive_losses ?? 0} losses</Stat>
+          <Stat label="Average time held">{s.avg_holding_minutes == null ? "—" : `${s.avg_holding_minutes} min`}</Stat>
+          <Stat label="Charges paid">₹{inr(s.total_costs)}</Stat>
+        </div>
+      </Details>
+    </section>
+    <SeriesChart label="Account value over time (after charges)" kind="line" points={equity} />
+    <section className="card">
+      <Details title="Daily profit / loss" hint="one bar per day">
+        <SeriesChart label="Daily net profit / loss" kind="bars" points={daily} height={180} />
+      </Details>
+      <Details title="Falls from the high point" hint="drawdown chart">
+        <SeriesChart label="Drawdown" kind="area" points={dd} />
+      </Details>
+      {p && <Details title="Which trades work best" hint="by CALL/PUT, setup, exit type, hour…">
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          <Breakdown title="CALL vs PUT" g={p.by_direction} />
+          <Breakdown title="Setup" g={p.by_classification} />
+          <Breakdown title="How it closed" g={p.by_exit_reason} />
+          <Breakdown title="Market condition" g={p.by_condition} />
+          <Breakdown title="Timeframe" g={p.by_timeframe} />
+          <Breakdown title="Expiry type" g={p.by_expiry_type} />
+          <Breakdown title="Entry hour (IST)" g={p.by_hour} />
+          <Breakdown title="Strategy version" g={p.by_strategy_version} />
+        </div>
+      </Details>}
+    </section>
   </>;
 }

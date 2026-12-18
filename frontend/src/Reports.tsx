@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, API, send } from "./api";
-import { BAD, GOOD, MUTED, WARN, btn, input, td, th } from "./ui";
+import { BAD, Details, GOOD, MUTED, WARN, btn, input, td, th } from "./ui";
 
 type Meta = { key: string; title: string; period: "date" | "week_of" | "month" | "range" | "none"; filters: string[] };
 type Table = { title: string; columns: string[]; rows: (string | number | boolean | null)[][]; note: string | null };
@@ -93,24 +93,25 @@ export function ReportsPage() {
     }
   };
   return <>
-    <div className="card">
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {metas.map(m => <button key={m.key} onClick={() => setKey(m.key)} style={{ ...btn, fontSize: 12,
-          background: m.key === key ? "var(--accent-soft)" : btn.background, borderColor: m.key === key ? "var(--accent-2)" : "var(--border-strong)" }}>{m.title.replace(" Report", "")}</button>)}
-      </div>
-      {meta && <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 14, fontSize: 13 }}>
-        {meta.period === "range" && <>
+    <section className="card">
+      <div className="section-head"><h2>Pick a report</h2></div>
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+        <label>Report <select value={key} onChange={e => setKey(e.target.value)} style={{ minWidth: 240 }}>
+          {metas.map(m => <option key={m.key} value={m.key}>{m.title.replace(" Report", "")}</option>)}</select></label>
+        {meta?.period === "range" && <>
           <label>From <input type="date" style={input} value={p.from} onChange={set("from")} /></label>
           <label>To <input type="date" style={input} value={p.to} onChange={set("to")} /></label></>}
-        {meta.period !== "range" && meta.period !== "none" && field(meta.period)}
-        {meta.filters.map(field)}
-        <button style={{ ...btn, background: "var(--accent-soft)" }} disabled={!!busy} onClick={view}>{busy === "view" ? "Loading…" : "View"}</button>
-        <span style={{ color: MUTED }}>Download:</span>
-        {(["pdf", "xlsx", "csv"] as const).map(f => <button key={f} style={btn} disabled={!!busy} onClick={() => exp(f)}>
+        {meta && meta.period !== "range" && meta.period !== "none" && field(meta.period)}
+        {meta?.filters.map(field)}
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 14 }}>
+        <button className="btn-primary" disabled={!!busy || !meta} onClick={view}>{busy === "view" ? "Loading…" : "Show report"}</button>
+        <span style={{ color: MUTED, fontSize: 13, marginLeft: 6 }}>or download as</span>
+        {(["pdf", "xlsx", "csv"] as const).map(f => <button key={f} disabled={!!busy || !meta} onClick={() => exp(f)}>
           {busy === f ? "…" : { pdf: "PDF", xlsx: "Excel", csv: "CSV" }[f]}</button>)}
-      </div>}
+      </div>
       {err && <div style={{ color: BAD, marginTop: 8, fontSize: 13 }}>{err}</div>}
-    </div>
+    </section>
     {rep && <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap" }}>
         <b style={{ fontSize: 16 }}>{rep.title}</b>
@@ -155,16 +156,17 @@ function ReplayPanel() {
     if (pending) { sessionStorage.removeItem(REPLAY_KEY); run(pending); }
   }, []);
   return (
-    <div className="card" id="replay">
-      <b>Replay a decision</b>
-      <div style={{ fontSize: 12, color: MUTED, margin: "4px 0 10px" }}>
-        Re-runs the stored market inputs through the analysis and decision engines. With the original configuration it
-        should reproduce the decision exactly; pick another version to see what that configuration would have decided.
+    <section className="card" id="replay">
+      <Details title="Replay a past signal" hint="advanced: re-run a signal from its saved data" open={!!id}>
+      <div style={{ fontSize: 12.5, color: MUTED, margin: "0 0 10px" }}>
+        Runs a past signal again from the market data saved at that moment. With the same settings it should give the
+        same answer. Pick other settings to see what they would have decided. Tip: use the Replay button under
+        Dashboard → Recent signals.
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 13, alignItems: "center" }}>
-        <input style={{ ...input, width: 320 }} placeholder="decision id" value={id} onChange={e => setId(e.target.value)} />
+        <input style={{ ...input, width: 320 }} placeholder="signal id" value={id} onChange={e => setId(e.target.value)} />
         <select style={input} value={cv} onChange={e => setCv(e.target.value)}>
-          <option value="">original configuration</option>
+          <option value="">same settings as then</option>
           {versions.map(v => <option key={v.id} value={v.id}>v{v.version} (#{v.id}, {new Date(v.ts).toLocaleDateString("en-IN")})</option>)}
         </select>
         <button style={{ ...btn, background: "var(--accent-soft)" }} disabled={busy} onClick={() => run()}>{busy ? "Replaying…" : "Replay"}</button>
@@ -188,6 +190,7 @@ function ReplayPanel() {
           </tbody>
         </table>
       </div>}
-    </div>
+      </Details>
+    </section>
   );
 }

@@ -1,31 +1,27 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { BAD, GOOD, MUTED, Pnl, WARN, num } from "./ui";
+import { BAD, GOOD, MUTED, Pnl, SIGNAL, WARN, num } from "./ui";
 
 type T = { ltp: number; prev_close?: number | null } | null | undefined;
 type Overview = { nifty?: T; vix?: T; future?: T };
 type Status = { worker_running: boolean; health: { broker: string; market_open: boolean; entries_blocked: boolean } | null };
 type Dec = { condition: string; direction: string | null; timeframe: string; classification: string };
-type St = { day_pnl?: number; open_positions: unknown[]; kill_switch: { active: boolean }; stale?: boolean };
+type St = { day_pnl?: number; open_positions: unknown[]; max_positions?: number; kill_switch: { active: boolean }; stale?: boolean };
 
-const COND: Record<string, string> = { BULLISH: GOOD, BEARISH: BAD, NEUTRAL: WARN, NO_TRADE: MUTED };
-
-function Item({ label, children, color }: { label: string; children: React.ReactNode; color?: string }) {
-  return <div className="ticker-item">
+function Item({ label, children, color, title }: { label: string; children: React.ReactNode; color?: string; title?: string }) {
+  return <div className="ticker-item" title={title}>
     <div className="ticker-label">{label}</div>
     <div className="ticker-value" style={{ color }}>{children}</div>
   </div>;
 }
 
-/** SOW 11.1: the always-visible strip. */
+/** The always-visible strip: market prices, the current signal and today's money. */
 export function StatusBar() {
   const [ov, setOv] = useState<Overview>({});
   const [s, setS] = useState<Status | null>(null);
   const [d, setD] = useState<Dec | null>(null);
   const [t, setT] = useState<St | null>(null);
-  const [ver, setVer] = useState("");
   useEffect(() => {
-    api<{ version: string }>("/api/config/strategy").then(c => setVer(c.version)).catch(() => {});
     const load = () => {
       api<Overview>("/api/market/overview").then(setOv).catch(() => {});
       api<Status>("/api/market/status").then(setS).catch(() => {});
@@ -42,22 +38,22 @@ export function StatusBar() {
       {chg >= 0 ? "▲" : "▼"} {Math.abs(chg).toFixed(2)}%</span>}</>;
   };
   const h = s?.health;
-  const data = !s?.worker_running ? ["DOWN", BAD] : h?.entries_blocked ? ["DEGRADED", BAD] : ["OK", GOOD];
+  const market = !s?.worker_running ? ["NO DATA", BAD] : h?.entries_blocked ? ["DATA PROBLEM", BAD]
+    : h?.market_open ? ["OPEN", GOOD] : ["CLOSED", MUTED];
+  const sig = d ? SIGNAL[d.condition] : undefined;
+  const vix = ov.vix?.ltp;
   return (
     <div className="ticker">
       <Item label="NIFTY">{q(ov.nifty)}</Item>
-      <Item label="NIFTY FUT">{q(ov.future)}{ov.future && ov.nifty &&
+      <Item label="NIFTY future" title="Near-month future; the number in brackets is its premium over NIFTY">
+        {q(ov.future)}{ov.future && ov.nifty &&
         <span style={{ fontSize: 11, opacity: 0.6 }}> ({(ov.future.ltp - ov.nifty.ltp) >= 0 ? "+" : ""}{num(ov.future.ltp - ov.nifty.ltp, 1)})</span>}</Item>
-      <Item label="INDIA VIX">{q(ov.vix)}</Item>
-      <Item label="Direction" color={d ? COND[d.condition] : undefined}>{d ? d.condition.replace("_", " ") : "—"}</Item>
-      <Item label="Timeframe">{d?.timeframe ?? "—"}</Item>
-      <Item label="Session" color={h?.market_open ? GOOD : MUTED}>{h ? (h.market_open ? "OPEN" : "CLOSED") : "—"}</Item>
-      <Item label={`Data${h ? ` · ${h.broker}` : ""}`} color={data[1]}>{data[0]}</Item>
-      <Item label="Strategy">{ver || "—"}</Item>
-      <Item label="Mode" color={WARN}>PAPER</Item>
-      <Item label="Day P&L"><Pnl v={t?.day_pnl} /></Item>
-      <Item label="Open positions">{t ? t.open_positions.length : "—"}</Item>
-      {t?.kill_switch.active && <Item label="Kill switch" color={BAD}>ON</Item>}
+      <Item label="India VIX" title="Fear gauge: above 25 is very nervous" color={vix != null && vix >= 25 ? WARN : undefined}>{q(ov.vix)}</Item>
+      <Item label="Signal" color={sig?.tone ? `var(--${sig.tone})` : undefined}>{sig?.text ?? "—"}</Item>
+      <Item label="Market" color={market[1]}>{market[0]}{h?.broker === "mock" && <span style={{ fontSize: 11, color: WARN }}> (practice data)</span>}</Item>
+      <Item label="Today's P&L"><Pnl v={t?.day_pnl} /></Item>
+      <Item label="Open trades">{t ? `${t.open_positions.length}${t.max_positions ? ` / ${t.max_positions}` : ""}` : "—"}</Item>
+      {t?.kill_switch.active && <Item label="Trading" color={BAD}>STOPPED</Item>}
     </div>
   );
 }

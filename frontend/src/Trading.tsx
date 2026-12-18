@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import { Banner, Details, EXIT, Kpi, Kpis, Meter, Pnl, RULE, inr, ist, num, plain } from "./ui";
 
 type Pos = { trade_id: string; symbol: string; direction: string; qty_open: number; initial_qty: number;
   entry_price: number; stop: number; target1: number; target2: number; t1_done: boolean; trailing_active: boolean;
@@ -14,14 +15,9 @@ type Trade = { id: string; status: string; symbol: string; direction: string; in
   charges: number; realized_pnl: number };
 type RiskEv = { ts: string; rule: string; action: string; detail: string };
 
-const ist = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
-const inr = (v?: number | null) => v == null ? "—" : v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-const pnl = (v?: number | null) => <span style={{ color: (v ?? 0) >= 0 ? "var(--good)" : "var(--bad)" }}>{v == null ? "—" : `${v >= 0 ? "+" : ""}${inr(v)}`}</span>;
+const istDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><div style={{ fontSize: 12, opacity: 0.6 }}>{label}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{children}</div></div>;
-}
-
+/** Dashboard: today's money, the kill switch and open trades. Everything else is one click away. */
 export function TradingPanel({ canOperate }: { canOperate: boolean }) {
   const [s, setS] = useState<State | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
@@ -36,7 +32,7 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
 
   const toggleKill = async () => {
     const on = !s?.kill_switch.active;
-    const reason = prompt(on ? "Reason for activating the kill switch?" : "Reason for releasing the kill switch?");
+    const reason = prompt(on ? "Why are you stopping all new trades?" : "Why are you allowing trades again?");
     if (!reason) return;
     try {
       await api("/api/trading/kill-switch", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -45,79 +41,96 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
     } catch (e) { setErr(String(e)); }
   };
   const close = async (id: string) => {
-    if (!confirm("Close this paper position at the current bid?")) return;
+    if (!confirm("Close this paper trade now at the current price?")) return;
     try { await api(`/api/trading/trades/${id}/close`, { method: "POST" }); setErr(""); }
     catch (e) { setErr(String(e)); }
   };
-  if (!s) return <div className="card">Paper trading: waiting…</div>;
+  if (!s) return <div className="card empty">Loading paper trading…</div>;
   const ks = s.kill_switch;
+  const lossUsed = Math.max(0, -(s.day_pnl ?? 0));
+  const limit = s.daily_loss_limit ?? 0;
+  const equity = (s.capital ?? 0) + (s.day_pnl ?? 0);
+  const today = istDay(new Date().toISOString());
+  const closedToday = trades.filter(t => t.exit_ts && istDay(t.exit_ts) === today);
+  const cooling = !!s.cooldown_until && new Date(s.cooldown_until) > new Date();
   return (
     <>
-      <div className="card" style={{ borderLeft: `6px solid ${ks.active ? "var(--bad)" : "var(--good)"}` }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <div style={{ fontWeight: 700 }}>Paper trading <span style={{ fontSize: 12, opacity: 0.6 }}>(simulated, no broker orders)</span>
-            {s.stale && <span style={{ color: "var(--warn)", marginLeft: 8 }}>trader not running</span>}</div>
-          {canOperate && <button onClick={toggleKill} style={{ background: ks.active ? "var(--border-strong)" : "var(--bad)", color: "#fff",
-            border: 0, borderRadius: 6, padding: "6px 14px", cursor: "pointer" }}>
-            {ks.active ? "Release kill switch" : "KILL SWITCH"}</button>}
-        </div>
-        {ks.active && <div style={{ color: "var(--bad)", marginBottom: 12 }}>
-          Kill switch ON{ks.auto ? " (automatic)" : ""}: {ks.reason}{ks.ts ? ` · ${ist(ks.ts)}` : ""}. New entries blocked.</div>}
-        {s.data_blocked && <div style={{ color: "var(--warn)", marginBottom: 12 }}>Market data unhealthy: new entries blocked.</div>}
-        {s.cooldown_until && new Date(s.cooldown_until) > new Date() &&
-          <div style={{ color: "var(--warn)", marginBottom: 12 }}>Loss cooldown until {ist(s.cooldown_until)}</div>}
-        <div style={{ display: "flex", gap: 32, flexWrap: "wrap" }}>
-          <Stat label="Day P&L">{pnl(s.day_pnl)}</Stat>
-          <Stat label="Realized">{pnl(s.realized_today)}</Stat>
-          <Stat label="Unrealized">{pnl(s.unrealized)}</Stat>
-          <Stat label="Daily loss limit">−{inr(s.daily_loss_limit)}</Stat>
-          <Stat label="Capital">{inr(s.capital)}</Stat>
-          <Stat label="In use / available">{inr(s.capital_in_use)} / {inr(s.available_capital)}</Stat>
-          <Stat label="Positions">{s.open_positions.length} / {s.max_positions ?? "—"}</Stat>
-          <Stat label="Losses in a row">{s.consecutive_losses ?? 0}</Stat>
-        </div>
-        {err && <div style={{ color: "var(--bad)", marginTop: 8 }}>{err}</div>}
-      </div>
+      {ks.active && <Banner tone="bad"><b>Trading stopped (kill switch).</b> {ks.reason}{ks.ts ? ` · since ${ist(ks.ts)}` : ""}.
+        No new trades will be taken.</Banner>}
+      {s.stale && <Banner tone="warn"><b>The trading engine is not running.</b> The numbers below may be old.</Banner>}
+      {s.data_blocked && <Banner tone="warn"><b>Market data has a problem,</b> so new trades are paused until it recovers.</Banner>}
+      {cooling && <Banner tone="warn"><b>Paused after {s.consecutive_losses} losses in a row</b> until {ist(s.cooldown_until)}.</Banner>}
 
-      <div className="card">
-        <div style={{ fontWeight: 700, marginBottom: 8 }}>Open positions</div>
-        {s.open_positions.length === 0 ? <div style={{ opacity: 0.6 }}>None</div> : (
-          <table style={{ width: "100%", fontSize: 13 }}>
-            <thead><tr style={{ textAlign: "left", opacity: 0.6 }}><th>Contract</th><th>Qty</th><th>Entry</th><th>Bid</th>
-              <th>Stop</th><th>T1</th><th>T2</th><th>P&L</th><th>Since</th><th /></tr></thead>
+      <section className="card">
+        <div className="section-head">
+          <h2>Today</h2>
+          <span className="muted" style={{ fontSize: 12.5 }}>Paper money only, no real orders</span>
+          {canOperate && <div className="right">
+            <button className={ks.active ? "" : "btn-danger"} onClick={toggleKill}
+              title={ks.active ? "Allow new trades again" : "Stop all new trades immediately"}>
+              {ks.active ? "Resume trading" : "Stop all trading"}</button>
+          </div>}
+        </div>
+        <Kpis>
+          <Kpi label="Today's profit / loss" sub={`${closedToday.length} closed trade${closedToday.length === 1 ? "" : "s"} today`}>
+            <Pnl v={s.day_pnl} /></Kpi>
+          <Kpi label="Account value" sub={`Started with ₹${inr(s.capital)}`}>₹{inr(equity)}</Kpi>
+          <Kpi label="Daily loss limit" sub={lossUsed > 0 ? `₹${inr(lossUsed)} of ₹${inr(limit)} used` : `Trading stops at −₹${inr(limit)}`}>
+            −₹{inr(limit)}<Meter used={lossUsed} max={limit} /></Kpi>
+          <Kpi label="Open trades" sub={`Max ${s.max_positions ?? "—"} at a time`}>
+            {s.open_positions.length} / {s.max_positions ?? "—"}</Kpi>
+        </Kpis>
+        {err && <div style={{ marginTop: 12 }}><Banner tone="bad">{err}</Banner></div>}
+        <Details title="More numbers" hint="booked vs open profit, money in use, losing streak">
+          <Kpis>
+            <Kpi label="Booked profit (closed trades)"><Pnl v={s.realized_today} /></Kpi>
+            <Kpi label="Open profit (not booked yet)"><Pnl v={s.unrealized} /></Kpi>
+            <Kpi label="Money in open trades">₹{inr(s.capital_in_use)}</Kpi>
+            <Kpi label="Money free to use">₹{inr(s.available_capital)}</Kpi>
+            <Kpi label="Losses in a row">{s.consecutive_losses ?? 0}</Kpi>
+          </Kpis>
+        </Details>
+      </section>
+
+      <section className="card">
+        <div className="section-head"><h2>Open trades</h2>
+          <div className="right"><a href="#trades" style={{ fontSize: 13 }}>All trades →</a></div></div>
+        {s.open_positions.length === 0 ? <div className="empty">No open trades right now.</div> : (
+          <table>
+            <thead><tr><th>Option</th><th className="num-r">Qty</th><th className="num-r">Bought at</th><th className="num-r">Now</th>
+              <th className="num-r">Profit / loss</th><th className="num-r">Stop-loss</th><th className="num-r">Target</th><th /></tr></thead>
             <tbody>{s.open_positions.map(p => (
               <tr key={p.trade_id}>
-                <td>{p.symbol}</td><td>{p.qty_open}/{p.initial_qty}</td><td>{p.entry_price.toFixed(2)}</td>
-                <td>{p.bid?.toFixed(2) ?? "—"}</td>
-                <td>{p.stop.toFixed(2)}{p.trailing_active ? " (trail)" : ""}</td>
-                <td>{p.target1.toFixed(2)}{p.t1_done ? " ✓" : ""}</td><td>{p.target2.toFixed(2)}</td>
-                <td>{pnl(p.unrealized)}</td><td>{ist(p.entry_ts)}</td>
+                <td><b>{p.symbol}</b><div className="muted" style={{ fontSize: 12 }}>since {ist(p.entry_ts)}</div></td>
+                <td className="num-r">{p.qty_open}</td>
+                <td className="num-r">₹{num(p.entry_price)}</td>
+                <td className="num-r">₹{num(p.bid)}</td>
+                <td className="num-r"><Pnl v={p.unrealized} /></td>
+                <td className="num-r">₹{num(p.stop)}{p.trailing_active && <div className="muted" style={{ fontSize: 11 }}>trailing</div>}</td>
+                <td className="num-r">₹{num(p.t1_done ? p.target2 : p.target1)}
+                  <div className="muted" style={{ fontSize: 11 }}>{p.t1_done ? "T1 done, next T2" : "T1"}</div></td>
                 <td>{canOperate && <button onClick={() => close(p.trade_id)}>Close</button>}</td>
               </tr>))}</tbody>
           </table>)}
-      </div>
-
-      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-        <div className="card" style={{ flex: 2, minWidth: 420 }}>
-          <div style={{ fontWeight: 700, marginBottom: 8 }}>Closed trades</div>
-          {trades.length === 0 ? <div style={{ opacity: 0.6 }}>None yet</div> : (
-            <table style={{ width: "100%", fontSize: 13 }}>
-              <thead><tr style={{ textAlign: "left", opacity: 0.6 }}><th>Contract</th><th>Qty</th><th>Entry</th><th>Exit</th>
-                <th>Reason</th><th>Charges</th><th>Net P&L</th><th>Closed</th></tr></thead>
-              <tbody>{trades.map(t => (
-                <tr key={t.id}><td>{t.symbol}</td><td>{t.initial_qty}</td><td>{t.entry_price.toFixed(2)}</td>
-                  <td>{t.exit_price?.toFixed(2) ?? "—"}</td><td>{t.exit_reason}</td><td>{t.charges.toFixed(0)}</td>
-                  <td>{pnl(t.realized_pnl)}</td><td>{t.exit_ts ? ist(t.exit_ts) : ""}</td></tr>))}</tbody>
+        <Details title="Closed today" hint={`${closedToday.length} trade${closedToday.length === 1 ? "" : "s"}`}>
+          {closedToday.length === 0 ? <div className="empty">No trades closed today.</div> : (
+            <table>
+              <thead><tr><th>Option</th><th className="num-r">Bought</th><th className="num-r">Sold</th><th>Why it closed</th>
+                <th className="num-r">Profit / loss</th><th>Closed</th></tr></thead>
+              <tbody>{closedToday.map(t => (
+                <tr key={t.id}><td>{t.symbol}</td><td className="num-r">₹{num(t.entry_price)}</td>
+                  <td className="num-r">₹{num(t.exit_price)}</td><td>{plain(EXIT, t.exit_reason)}</td>
+                  <td className="num-r"><Pnl v={t.realized_pnl} /></td><td>{t.exit_ts ? ist(t.exit_ts) : ""}</td></tr>))}</tbody>
             </table>)}
-        </div>
-        <div className="card" style={{ flex: 1, minWidth: 280 }}>
-          <div style={{ fontWeight: 700, marginBottom: 8 }}>Risk events</div>
-          {risk.length === 0 ? <div style={{ opacity: 0.6 }}>None</div> : risk.map((e, i) => (
-            <div key={i} style={{ fontSize: 12, marginBottom: 6 }}>
-              <span style={{ opacity: 0.6 }}>{ist(e.ts)}</span> <b>{e.rule}</b> · {e.action}<div style={{ opacity: 0.8 }}>{e.detail}</div>
+        </Details>
+        <Details title="Trades the safety rules blocked" hint={risk.length ? `${risk.length} recent` : "none"}>
+          {risk.length === 0 ? <div className="empty">Nothing blocked.</div> : risk.map((e, i) => (
+            <div key={i} style={{ fontSize: 13, marginBottom: 6 }}>
+              <span className="muted">{ist(e.ts)}</span> <b>{plain(RULE, e.rule)}</b>
+              <span className="muted"> · {e.detail}</span>
             </div>))}
-        </div>
-      </div>
+        </Details>
+      </section>
     </>
   );
 }

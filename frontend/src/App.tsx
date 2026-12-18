@@ -14,7 +14,7 @@ import { MonitorPage } from "./Monitor";
 import { AccountPage, AuditPage, UsersPage } from "./Users";
 import { ReportsPage } from "./Reports";
 import { NotificationsPanel } from "./Notify";
-import { Icon, Pill } from "./ui";
+import { Banner, Details, Icon, Pill } from "./ui";
 
 type Health = { status: string; env: string; live_trading_enabled: boolean };
 type Me = { id: string; email: string; role: string };
@@ -35,126 +35,116 @@ type ChainMeta = { forward: number; forward_source: string; atm_strike: number; 
 const fmt = (n: number | null | undefined, d = 2) => (n == null ? "–" : n.toLocaleString("en-IN", { maximumFractionDigits: d }));
 const age = (iso?: string | null) => (iso ? `${Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))}s ago` : "never");
 
-function Quote({ label, t }: { label: string; t?: TickRow }) {
-  const chg = t?.prev_close ? (t.ltp / t.prev_close - 1) * 100 : null;
-  return (
-    <div style={{ flex: 1, minWidth: 160 }}>
-      <div style={{ opacity: 0.6, fontSize: 12 }}>{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 600 }}>{fmt(t?.ltp)}</div>
-      <div style={{ fontSize: 12, color: chg == null ? "var(--text-2)" : chg >= 0 ? "var(--good)" : "var(--bad)" }}>
-        {chg == null ? "" : `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`}
-      </div>
-      <div style={{ fontSize: 11, opacity: 0.5 }}>{t ? `${t.source} · ${age(t.ts)}` : "no data"}</div>
-    </div>
-  );
+/** Shown only when market data has a problem; silence means data is fine. */
+function MarketProblems() {
+  const [status, setStatus] = useState<MarketStatus | null>(null);
+  useEffect(() => {
+    const load = () => api<MarketStatus>("/api/market/status").then(setStatus).catch(() => {});
+    load();
+    const id = setInterval(load, 5000);
+    return () => clearInterval(id);
+  }, []);
+  if (!status) return null;
+  const h = status.health;
+  const critical = status.issues.filter(i => i.severity === "critical");
+  return <>
+    {!status.worker_running && <Banner tone="bad"><b>Market data is not running.</b> No prices are coming in, so no signals or trades.</Banner>}
+    {h?.broker === "mock" && <Banner tone="warn"><b>Practice data:</b> prices are simulated, not from the real market.</Banner>}
+    {status.worker_running && h?.entries_blocked && <Banner tone="bad">
+      <b>Market data problem, new trades paused.</b> {critical.slice(0, 2).map(i => i.detail).join(" · ")}
+      {" "}<a href="#monitor">Check connection →</a></Banner>}
+  </>;
 }
 
-function Market() {
-  const [status, setStatus] = useState<MarketStatus | null>(null);
+function OptionChain() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [chain, setChain] = useState<{ ts: string | null; rows: ChainRow[] }>({ ts: null, rows: [] });
   const [meta, setMeta] = useState<ChainMeta | null>(null);
-
+  const [greeks, setGreeks] = useState(false);
   useEffect(() => {
     const load = () => {
-      api<MarketStatus>("/api/market/status").then(setStatus).catch(() => {});
       api<Overview>("/api/market/overview").then(setOv).catch(() => {});
       api<{ ts: string | null; rows: ChainRow[] }>("/api/market/chain").then(setChain).catch(() => {});
       api<ChainMeta>("/api/greeks/meta").then(setMeta).catch(() => {});
     };
     load();
-    const id = setInterval(load, 3000);
+    const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, []);
-
-  const h = status?.health;
   const strikes = [...new Set(chain.rows.map(r => r.strike))].sort((a, b) => a - b);
   const get = (k: number, s: string) => chain.rows.find(r => r.strike === k && r.side === s);
+  if (!strikes.length) return <div className="empty">No option-chain data yet.</div>;
+  const atm = ov?.universe?.atm;
+  const ceCols = greeks ? ["OI", "OI change", "Volume", "IV", "Delta", "Theta", "Bid / Ask", "Price"] : ["OI", "OI change", "Price"];
+  return <>
+    <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 13, marginBottom: 8 }}>
+      <span>Expiry <b>{ov?.universe?.expiry ?? "–"}</b> · ATM strike <b>{fmt(atm, 0)}</b>
+        {meta && <> · ATM IV {fmt(meta.atm_iv, 1)}% · {fmt(meta.t_years * 365, 1)} days left</>}</span>
+      <span className="muted">updated {age(chain.ts)}</span>
+      <label style={{ marginLeft: "auto" }}><input type="checkbox" checked={greeks} onChange={e => setGreeks(e.target.checked)} /> Show Greeks and volume</label>
+    </div>
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ fontSize: 12.5, textAlign: "right" }}>
+        <thead>
+          <tr><th colSpan={ceCols.length} style={{ textAlign: "center", color: "var(--good)" }}>CALL</th><th />
+            <th colSpan={ceCols.length} style={{ textAlign: "center", color: "var(--bad)" }}>PUT</th></tr>
+          <tr>{ceCols.map(c => <th key={`c${c}`} className="num-r">{c}</th>)}<th style={{ textAlign: "center" }}>Strike</th>
+            {[...ceCols].reverse().map(c => <th key={`p${c}`} className="num-r">{c}</th>)}</tr>
+        </thead>
+        <tbody>
+          {strikes.map(k => {
+            const c = get(k, "CE"), p = get(k, "PE");
+            const cells = (r?: ChainRow) => greeks
+              ? [fmt(r?.oi, 0), fmt(r?.oi_change, 0), fmt(r?.volume, 0), fmt(r?.iv, 1), fmt(r?.delta), fmt(r?.theta), `${fmt(r?.bid)} / ${fmt(r?.ask)}`, fmt(r?.ltp)]
+              : [fmt(r?.oi, 0), fmt(r?.oi_change, 0), fmt(r?.ltp)];
+            const ce = cells(c), pe = cells(p).reverse();
+            return (
+              <tr key={k} style={{ background: k === atm ? "var(--accent-soft)" : undefined }}>
+                {ce.map((v, i) => <td key={i} style={{ fontWeight: i === ce.length - 1 ? 600 : undefined }}>{v}</td>)}
+                <td style={{ textAlign: "center", fontWeight: 700 }}>{k}{k === atm && <div className="muted" style={{ fontSize: 10 }}>ATM</div>}</td>
+                {pe.map((v, i) => <td key={i} style={{ fontWeight: i === 0 ? 600 : undefined }}>{v}</td>)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+    <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>OI = open interest (contracts held). The highlighted row is the strike nearest to NIFTY.</div>
+  </>;
+}
 
+/** Dashboard bottom: the deep detail, all folded. */
+function MarketDetails() {
   return (
-    <>
-      <div className="card" style={{ borderLeft: `4px solid ${!h ? "var(--text-muted)" : h.entries_blocked ? "var(--bad)" : "var(--good)"}` }}>
-        <b>Market data</b>{" "}
-        {!status?.worker_running ? "worker not running" :
-          `${h!.broker} · market ${h!.market_open ? "open" : "closed"} · heartbeat ${age(h!.heartbeat_at)} · ` +
-          (h!.entries_blocked ? "NEW ENTRIES BLOCKED" : "data OK")}
-        {h?.broker === "mock" && <div style={{ color: "var(--warn)", fontSize: 12 }}>Synthetic mock data, not real prices</div>}
-        {status?.issues.slice(0, 6).map((i, n) => (
-          <div key={n} style={{ fontSize: 12, color: i.severity === "critical" ? "var(--bad)" : "var(--warn)" }}>
-            {i.severity} · {i.kind} {i.token ?? ""} · {i.detail}
-          </div>
-        ))}
-      </div>
-
-      <div className="card" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-        <Quote label="NIFTY 50" t={ov?.nifty} />
-        <Quote label="NIFTY FUT" t={ov?.future} />
-        <Quote label="INDIA VIX" t={ov?.vix} />
-        <div style={{ flex: 1, minWidth: 160, fontSize: 13 }}>
-          <div style={{ opacity: 0.6, fontSize: 12 }}>Option chain</div>
-          ATM {fmt(ov?.universe?.atm, 0)} · step {ov?.universe?.strike_step}<br />
-          expiry {ov?.universe?.expiry ?? "–"}<br />
-          <span style={{ fontSize: 11, opacity: 0.5 }}>snapshot {age(chain.ts)}</span>
-        </div>
-      </div>
-
-      <NiftyChart />
-      <MtfTable />
-      <AnalysisPanel />
-
-      <div className="card" style={{ overflowX: "auto" }}>
-        <b>Option chain</b>{" "}
-        {meta && <span style={{ fontSize: 12, opacity: 0.8 }}>
-          forward {fmt(meta.forward)} ({meta.forward_source}) · ATM IV {fmt(meta.atm_iv, 1)}% ·{" "}
-          {fmt(meta.t_years * 365, 2)} days to expiry · Greeks: {meta.source}
-          {meta.failed > 0 && ` · IV failed for ${meta.failed}`}
-          {meta.broker_compare?.n > 0 && ` · vs broker IV ±${fmt(meta.broker_compare.iv_pts, 1)}`}
-        </span>}
-        <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse", marginTop: 8, textAlign: "right" }}>
-          <thead style={{ opacity: 0.6 }}>
-            <tr><th>CE OI</th><th>ΔOI</th><th>Vol</th><th>Vega</th><th>Theta</th><th>Gamma</th><th>IV</th><th>Delta</th><th>Bid/Ask</th><th>LTP</th>
-              <th style={{ textAlign: "center" }}>Strike</th>
-              <th>LTP</th><th>Bid/Ask</th><th>Delta</th><th>IV</th><th>Gamma</th><th>Theta</th><th>Vega</th><th>Vol</th><th>ΔOI</th><th>PE OI</th></tr>
-          </thead>
-          <tbody>
-            {strikes.map(k => {
-              const c = get(k, "CE"), p = get(k, "PE");
-              const atm = k === ov?.universe?.atm;
-              return (
-                <tr key={k} style={{ background: atm ? "var(--accent-soft)" : undefined }}>
-                  <td>{fmt(c?.oi, 0)}</td><td>{fmt(c?.oi_change, 0)}</td><td>{fmt(c?.volume, 0)}</td>
-                  <td>{fmt(c?.vega)}</td><td>{fmt(c?.theta)}</td><td>{fmt(c?.gamma, 4)}</td>
-                  <td>{fmt(c?.iv, 1)}</td><td>{fmt(c?.delta)}</td>
-                  <td>{fmt(c?.bid)}/{fmt(c?.ask)}</td><td><b>{fmt(c?.ltp)}</b></td>
-                  <td style={{ textAlign: "center", fontWeight: 600 }}>{k}</td>
-                  <td><b>{fmt(p?.ltp)}</b></td><td>{fmt(p?.bid)}/{fmt(p?.ask)}</td>
-                  <td>{fmt(p?.delta)}</td><td>{fmt(p?.iv, 1)}</td><td>{fmt(p?.gamma, 4)}</td>
-                  <td>{fmt(p?.theta)}</td><td>{fmt(p?.vega)}</td><td>{fmt(p?.volume, 0)}</td>
-                  <td>{fmt(p?.oi_change, 0)}</td><td>{fmt(p?.oi, 0)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!strikes.length && <div style={{ opacity: 0.6 }}>No snapshot yet</div>}
-      </div>
-    </>
+    <section className="card">
+      <div className="section-head"><h2>Behind the signal</h2>
+        <span className="muted" style={{ fontSize: 12.5 }}>Open only what you need</span></div>
+      <Details title="The 10 checks" hint="what each check sees, and which option would be bought" open={false}>
+        <AnalysisPanel />
+      </Details>
+      <Details title="All timeframes" hint="trend on 1m to 4h candles">
+        <MtfTable />
+      </Details>
+      <Details title="Option chain" hint="prices and open interest by strike">
+        <OptionChain />
+      </Details>
+    </section>
   );
 }
 
 type Page = { id: string; label: string; group: string; sub: string; icon: keyof typeof Icon; allow: (role: string) => boolean };
 const PAGES: Page[] = [
-  { id: "dashboard", label: "Dashboard", group: "Trading", sub: "Live market, decision engine and paper positions", icon: "dashboard", allow: () => true },
-  { id: "trades", label: "Trades", group: "Trading", sub: "Every paper trade with its orders and events", icon: "trades", allow: () => true },
-  { id: "performance", label: "Performance", group: "Trading", sub: "Equity curve, win rate and breakdowns", icon: "performance", allow: () => true },
-  { id: "backtest", label: "Backtesting", group: "Research", sub: "Replay the strategy over history, minute by minute", icon: "backtest", allow: () => true },
-  { id: "reports", label: "Reports", group: "Research", sub: "Reports with PDF, Excel and CSV export", icon: "reports", allow: () => true },
-  { id: "alerts", label: "Alerts", group: "System", sub: "Alert history, preferences and Telegram/email delivery", icon: "alerts", allow: () => true },
-  { id: "monitor", label: "Connection & delays", group: "System", sub: "Broker link, reconnects and tick-to-order latency", icon: "monitor", allow: () => true },
-  { id: "config", label: "Configuration", group: "System", sub: "Versioned strategy weights, thresholds and risk limits", icon: "config", allow: () => true },
-  { id: "users", label: "Users", group: "System", sub: "Accounts, roles and sessions", icon: "users", allow: r => r === "admin" },
-  { id: "audit", label: "Audit log", group: "System", sub: "Who changed what, and when", icon: "audit", allow: r => r === "admin" },
-  { id: "account", label: "Settings", group: "System", sub: "Appearance, password and sessions", icon: "account", allow: () => true },
+  { id: "dashboard", label: "Dashboard", group: "Trading", sub: "What the system sees and does right now", icon: "dashboard", allow: () => true },
+  { id: "trades", label: "Trades", group: "Trading", sub: "Every paper trade, open and closed", icon: "trades", allow: () => true },
+  { id: "performance", label: "Results", group: "Trading", sub: "How the strategy has done so far", icon: "performance", allow: () => true },
+  { id: "backtest", label: "Backtest", group: "Research", sub: "Test the strategy on past market data", icon: "backtest", allow: () => true },
+  { id: "reports", label: "Reports", group: "Research", sub: "View or download reports as PDF, Excel or CSV", icon: "reports", allow: () => true },
+  { id: "alerts", label: "Alerts", group: "Settings", sub: "Messages from the system, and where they are sent", icon: "alerts", allow: () => true },
+  { id: "config", label: "Strategy settings", group: "Settings", sub: "Risk limits, score thresholds and other rules", icon: "config", allow: () => true },
+  { id: "monitor", label: "Connection", group: "Settings", sub: "Is live market data arriving on time?", icon: "monitor", allow: () => true },
+  { id: "users", label: "Users", group: "Settings", sub: "Who can sign in, and what they can do", icon: "users", allow: r => r === "admin" },
+  { id: "audit", label: "Activity log", group: "Settings", sub: "Who changed what, and when", icon: "audit", allow: r => r === "admin" },
+  { id: "account", label: "My account", group: "Settings", sub: "Theme, password and sign-out", icon: "account", allow: () => true },
 ];
 
 export default function App() {
@@ -340,9 +330,11 @@ function Shell({ me, page, health, error, setToken }: { me: Me; page: string; he
           {error && <div className="alert alert-bad" style={{ marginTop: 0, marginBottom: 16 }}>{error}</div>}
           <StatusBar />
           {current === "dashboard" && <>
-            <TradingPanel canOperate={canOperate} />
+            <MarketProblems />
             <DecisionPanel />
-            <Market />
+            <TradingPanel canOperate={canOperate} />
+            <NiftyChart />
+            <MarketDetails />
           </>}
           {current === "trades" && <TradesPage />}
           {current === "performance" && <PerformancePage />}

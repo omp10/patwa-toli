@@ -30,9 +30,10 @@ export function UsersPage({ meId }: { meId: string }) {
   const act = (p: Promise<unknown>, ok: string) => p.then(() => { setMsg([GOOD, ok]); load(); }).catch(e => setMsg([BAD, String(e)]));
   return <>
     <div className="card">
-      <b>Users</b>
+      <div className="section-head"><h2>People who can sign in</h2></div>
+      <div className="help">Admin: everything · Operator: can stop trading and close trades · Viewer: can only look.</div>
       {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
-      <table style={table}><thead><tr>{["Email", "Role", "Status", "Last login", "Created", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+      <table style={table}><thead><tr>{["Email", "Role", "Status", "Last sign-in", "Added", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{users.map(u => <tr key={u.id}>
           <td style={td}>{u.email}{u.id === meId && <span style={{ opacity: 0.6 }}> (you)</span>}</td>
           <td style={td}><select style={btn} value={u.role} disabled={u.id === meId}
@@ -45,18 +46,18 @@ export function UsersPage({ meId }: { meId: string }) {
               `${u.email} ${u.is_active ? "disabled" : "enabled"}`)}>{u.is_active ? "Disable" : "Enable"}</button>
             <button style={btn} onClick={() => { const pw = prompt(`New password for ${u.email} (min 10 chars, not only letters or digits)`);
               if (pw) act(send(`/api/users/${u.id}/reset-password`, "POST", { new_password: pw }), `Password reset for ${u.email}`); }}>Reset password</button>
-            <button style={btn} onClick={() => act(send(`/api/users/${u.id}/revoke-sessions`, "POST"), `${u.email} signed out everywhere`)}>Sign out</button>
+            <button className="btn-ghost" onClick={() => act(send(`/api/users/${u.id}/revoke-sessions`, "POST"), `${u.email} signed out everywhere`)}>Sign out</button>
           </>}</td></tr>)}</tbody></table>
     </div>
     <form className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} onSubmit={e => {
       e.preventDefault();
       act(send("/api/users", "POST", nu), `Created ${nu.email}`).then(() => setNu({ email: "", password: "", role: "viewer" }));
     }}>
-      <b>Add user</b>
+      <b>Add a person</b>
       <input style={input} placeholder="email" value={nu.email} onChange={e => setNu({ ...nu, email: e.target.value })} />
-      <input style={input} type="password" placeholder="initial password" value={nu.password} onChange={e => setNu({ ...nu, password: e.target.value })} />
+      <input style={input} type="password" placeholder="first password (10+ characters)" value={nu.password} onChange={e => setNu({ ...nu, password: e.target.value })} />
       <select style={btn} value={nu.role} onChange={e => setNu({ ...nu, role: e.target.value })}>{ROLES.map(r => <option key={r}>{r}</option>)}</select>
-      <button style={btn} disabled={!nu.email || !nu.password}>Create</button>
+      <button className="btn-primary" disabled={!nu.email || !nu.password}>Add</button>
     </form>
   </>;
 }
@@ -72,7 +73,7 @@ export function AuditPage() {
   const [action, setAction] = useState("");
   useEffect(() => { api<Audit[]>(`/api/audit?limit=300${action ? `&action=${action}` : ""}`).then(setRows).catch(() => {}); }, [action]);
   return <div className="card">
-    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><b>Audit log</b>
+    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><b>Who did what</b>
       <select style={btn} value={action} onChange={e => setAction(e.target.value)}>
         {Object.entries(GROUPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
     <table style={table}><thead><tr>{["Time", "User", "Action", "Detail"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>

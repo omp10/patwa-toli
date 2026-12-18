@@ -334,3 +334,56 @@ tbody tr:hover { background: var(--row-hover); }
 .swatch-dark { background: #11161f; }
 .swatch-light { background: #ffffff; }
 .swatch-system { background: linear-gradient(135deg, #ffffff 50%, #11161f 50%); }
+
+/* ---- simple-UI building blocks ---- */
+.more { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 10px; }
+.card > .more:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+.more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 13px;
+  font-weight: 600; color: var(--text-2); user-select: none; }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover { color: var(--text); }
+.more-caret { width: 0; height: 0; border-left: 5px solid currentColor; border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent; transition: transform .15s; }
+.more[open] > summary .more-caret { transform: rotate(90deg); }
+.more-hint { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.more-body { margin-top: 10px; }
+.tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-sm); background: var(--bg-inset);
+  border: 1px solid var(--border); flex-wrap: wrap; }
+.tabs button { background: transparent; border-color: transparent; color: var(--text-2); padding: 5px 12px; }
+.tabs button.on { background: var(--surface-3); border-color: var(--border-strong); color: var(--text); }
+.banner { border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13.5px; margin-bottom: 14px; border: 1px solid; }
+.banner-good { background: var(--good-soft); border-color: rgba(46, 194, 126, .35); color: var(--good); }
+.banner-bad { background: var(--bad-soft); border-color: rgba(240, 82, 95, .35); color: var(--alert-bad-text); }
+.banner-warn { background: var(--warn-soft); border-color: rgba(242, 179, 61, .35); color: var(--alert-warn-text); }
+.banner-info { background: var(--accent-soft); border-color: rgba(76, 141, 255, .35); color: var(--text); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.kpi { background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
+.kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.kpi-value { font-size: 22px; font-weight: 650; margin-top: 2px; letter-spacing: -.01em; white-space: nowrap; }
+.kpi-sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.meter { height: 6px; border-radius: 3px; background: var(--surface-3); margin-top: 8px; overflow: hidden; }
+.meter > div { height: 100%; border-radius: 3px; transition: width .3s; }
+.section-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.section-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.section-head .right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.help { font-size: 12.5px; color: var(--text-muted); margin: -6px 0 12px; }
+.signal { display: grid; grid-template-columns: minmax(240px, 1.1fr) 1fr; gap: 24px; align-items: center; }
+.signal-word { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.signal-sub { font-size: 14px; color: var(--text-2); margin-top: 6px; }
+.signal-entry { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; font-weight: 600; }
+.score { margin-bottom: 12px; }
+.score-top { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); margin-bottom: 4px; }
+.score-top b { font-size: 15px; }
+.score-bar { position: relative; height: 10px; border-radius: 5px; background: var(--surface-3); }
+.score-bar > div { height: 100%; border-radius: 5px; }
+.score-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-2); opacity: .5; }
+.why { margin: 12px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-2); }
+.why li { margin-bottom: 3px; }
+.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.empty { color: var(--text-muted); font-size: 13px; padding: 6px 0; }
+.clickable { cursor: pointer; }
+.num-r { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 980px) {
+  .signal, .row-2 { grid-template-columns: 1fr; }
+  .signal-word { font-size: 24px; }
+}
