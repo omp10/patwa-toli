@@ -50,6 +50,7 @@ class AnalysisService:
         self.config_version_id: int | None = None
         self.alerts = Alerts(redis, sessions)
         self.last_condition: str | None = None
+        self.last_close: str | None = None   # bucket end of the last active-timeframe close evaluated
 
     async def ensure_config_version(self) -> int:
         """Use the active (database) configuration and remember its version id (SOW 14.5, 18)."""
@@ -141,6 +142,20 @@ class AnalysisService:
             await self._alerts(dec)
         return res, dec
 
+    def close_to_evaluate(self, msg: dict) -> str | None:
+        """The active-timeframe candle close this message announces, or None if there is nothing new to run.
+
+        The index and the future close the same candle a few milliseconds apart and each close is
+        announced separately, so "10m" appears in two messages per candle. Only the NIFTY index close
+        (the one carrying ``closed_at``) counts, and each candle is evaluated once: running twice
+        saved two decisions and sent every alert twice.
+        """
+        closed_at = (msg.get("closed_at") or {}).get(self.cfg.timeframes.active)
+        if not closed_at or closed_at == self.last_close:
+            return None
+        self.last_close = closed_at
+        return closed_at
+
     async def _on_candles(self) -> None:
         pubsub = self.r.pubsub()
         await pubsub.subscribe(CLOSED_CHANNEL)
@@ -148,11 +163,9 @@ class AnalysisService:
             if m.get("type") != "message":
                 continue
             try:
-                msg = json.loads(m["data"])
-                active = self.cfg.timeframes.active
-                if active in msg.get("timeframes", []):
-                    await self.evaluate(f"close_{active}", persist=True,
-                                        candle_close_at=(msg.get("closed_at") or {}).get(active))
+                if closed_at := self.close_to_evaluate(json.loads(m["data"])):
+                    await self.evaluate(f"close_{self.cfg.timeframes.active}", persist=True,
+                                        candle_close_at=closed_at)
             except Exception as e:  # noqa: BLE001
                 log.exception("analysis on candle close failed")
                 await self.alerts.system_error("analysis on candle close", e)

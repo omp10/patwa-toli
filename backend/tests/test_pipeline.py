@@ -160,3 +160,20 @@ async def test_analysis_service_end_to_end(store):
     import pytest as _pt
     with _pt.raises(LookupError):
         await replay(SessionLocal, "missing")
+
+
+def test_analysis_runs_once_per_candle_close():
+    """The index and the future each announce the same 10m close; only one decision may follow."""
+    from app.analysis.service import AnalysisService
+    from app.strategy.config import load_strategy_config
+
+    svc = AnalysisService(None, None, load_strategy_config())
+    tf = svc.cfg.timeframes.active
+    end = "2026-12-17T04:55:00+00:00"
+    assert svc.close_to_evaluate({"timeframes": [tf], "closed_at": {tf: end}}) == end    # index close
+    assert svc.close_to_evaluate({"timeframes": [tf], "closed_at": {}}) is None          # future close
+    assert svc.close_to_evaluate({"timeframes": [tf], "closed_at": {tf: end}}) is None   # same candle again
+    assert svc.close_to_evaluate({"timeframes": [tf]}) is None                           # start-up re-publish
+    assert svc.close_to_evaluate({"timeframes": ["1m"], "closed_at": {"1m": end}}) is None
+    nxt = "2026-12-17T05:05:00+00:00"
+    assert svc.close_to_evaluate({"timeframes": [tf], "closed_at": {tf: nxt}}) == nxt

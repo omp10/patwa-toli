@@ -23,8 +23,10 @@ export function useAlerts() {
           setToasts(t => [...fresh.slice(0, 3), ...t].slice(0, 3));
           fresh.slice(0, 3).forEach(a => setTimeout(() => setToasts(t => t.filter(x => x.id !== a.id)), 6000));
         }
-        last.current = fresh[0].id;
-        setItems(i => [...fresh, ...i].slice(0, 200));
+        last.current = Math.max(last.current ?? 0, fresh[0].id);
+        // two polls can overlap on a slow connection: never show the same alert twice
+        setItems(i => { const have = new Set(i.map(a => a.id));
+          return [...fresh.filter(a => !have.has(a.id)), ...i].sort((a, b) => b.id - a.id).slice(0, 200); });
       } catch { /* offline */ }
     };
     load();
