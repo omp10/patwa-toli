@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 export type ThemeChoice = "dark" | "light" | "system";
 export type Theme = "dark" | "light";
 
-const KEY = "theme";
+// a new name on 23 Dec 2026: choices saved under the old "theme" are ignored, so everyone starts on white once
+const KEY = "theme-choice";
 const EVENT = "themechange";
 const media = () => window.matchMedia("(prefers-color-scheme: light)");
 
