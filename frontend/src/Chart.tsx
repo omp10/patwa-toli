@@ -28,7 +28,9 @@ export function NiftyChart() {
 
   useEffect(() => {
     const chart = createChart(box.current!, { height: 380, layout: { background: { color: C.surface }, textColor: C.text },
-      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } }, timeScale: { timeVisible: true } });
+      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } }, timeScale: { timeVisible: true },
+      // the wheel scrolls the page, not the chart; drag still moves it
+      handleScroll: { mouseWheel: false }, handleScale: { mouseWheel: false } });
     const c = chart.addCandlestickSeries({ upColor: C.good, downColor: C.bad, borderUpColor: C.good, borderDownColor: C.bad,
       wickUpColor: C.good, wickDownColor: C.bad });
     const lines = [C.accent, C.pink, C.warn].map(col => chart.addLineSeries({ color: col, lineWidth: 1, priceLineVisible: false }));
@@ -58,7 +60,7 @@ export function NiftyChart() {
         };
       }));
     };
-    load();
+    load().then(() => refs.current?.chart.timeScale().scrollToRealTime());   // a new timeframe starts at the latest candle
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [tf, built]);

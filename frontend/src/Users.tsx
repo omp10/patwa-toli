@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
 import { settingName } from "./Config";
-import { BAD, Details, GOOD, MUTED, btn, input, istDT, plain, table, td, th } from "./ui";
+import { plainText, BAD, Details, GOOD, MUTED, btn, input, istDT, plain, table, td, th } from "./ui";
 import { type ThemeChoice, setThemeChoice, themeChoice } from "./theme";
 
 type User = { id: string; email: string; role: string; is_active: boolean; created_at: string; last_login_at: string | null };
@@ -18,20 +18,33 @@ const ACTION: Record<string, string> = {
   backtest_started: "Started a backtest", backtest_deleted: "Deleted a backtest", report_exported: "Downloaded a report",
   daily_report_sent: "Daily report sent",
 };
-const KEY: Record<string, string> = { ip: "from", note: "why", changes: "changed", version_id: "version" };
+const KEY: Record<string, string> = { ip: "from", note: "why", changes: "changed", version_id: "version", agent: "using", auto: "automatic" };
 type Diff = { path: string; old: unknown; new: unknown };
 const val = (v: unknown): string => v == null ? "none" : typeof v === "string" ? v : typeof v === "boolean" ? (v ? "yes" : "no")
   : Array.isArray(v) ? v.map(x => x && typeof x === "object" && "path" in x
     ? `${settingName((x as Diff).path)}: ${val((x as Diff).old)} → ${val((x as Diff).new)}` : val(x)).join(", ")
   : typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k.replace(/_/g, " ")}: ${val(x)}`).join(", ") : String(v);
 
-/** What an activity changed, as readable "name value" text; internal ids are left out. */
-function Detail({ d }: { d: Record<string, unknown> }) {
-  const entries = Object.entries(d ?? {}).filter(([k]) => k !== "target");
+/** Technical details nobody reads in the log: ids, engine switches. */
+const HIDE = ["target", "run_id", "oos_pct", "wf_sessions", "allow_synthetic", "override_changes"];
+/** "Mozilla/5.0 (Windows NT 10.0…) … Chrome/159…" -> "Chrome on Windows" */
+function device(ua: string): string {
+  const app = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari" : ua.split("/")[0];
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Windows/.test(ua) ? "Windows"
+    : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${app} on ${os}` : app;
+}
+
+/** What an activity changed, as readable "name value" text. */
+function Detail({ d, who }: { d: Record<string, unknown>; who?: string | null }) {
+  const entries = Object.entries(d ?? {}).filter(([k, v]) => !HIDE.includes(k) && !(k === "auto" && v === false) && !(k === "email" && v === who)
+    && v != null && v !== "" && !(typeof v === "object" && !Object.keys(v).length));
   if (!entries.length) return <span style={{ color: MUTED }}>—</span>;
   return <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", fontSize: 13 }}>
     {entries.map(([k, v]) => {
-      return <span key={k} style={{ overflowWrap: "anywhere" }}><span style={{ color: MUTED }}>{KEY[k] ?? k.replace(/_/g, " ")}</span> {val(v)}</span>;
+      return <span key={k} style={{ overflowWrap: "anywhere" }}><span style={{ color: MUTED }}>{KEY[k] ?? k.replace(/_/g, " ")}</span>{" "}
+        {k === "agent" ? device(String(v)) : k === "reason" ? plainText(String(v)) : val(v)}</span>;
     })}
   </div>;
 }
@@ -96,7 +109,7 @@ export function AuditPage() {
         <td style={{ ...td, whiteSpace: "nowrap" }}>{a.email ?? (a.action === "login_failed" ? "unknown" : "system")}</td>
         <td style={{ ...td, whiteSpace: "nowrap", fontWeight: 600, color: a.action === "login_failed" ? BAD : undefined }}>
           {plain(ACTION, a.action)}</td>
-        <td style={td}><Detail d={a.detail} /></td></tr>)}</tbody></table>
+        <td style={td}><Detail d={a.detail} who={a.email} /></td></tr>)}</tbody></table>
   </div>;
 }
 

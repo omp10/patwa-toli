@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { REPLAY_KEY } from "./Reports";
-import { Details, SETUP, SIGNAL, ist, plain, side, option } from "./ui";
+import { plainText, Details, SETUP, SIGNAL, ist, plain, side, option } from "./ui";
 
 type ParamScore = { parameter: string; weight: number; available: boolean; bullish_points: number; bearish_points: number };
 type Decision = {
@@ -83,7 +83,7 @@ export function DecisionPanel() {
               {d.rule_mode === "confirm" && " A matching trading rule must agree."}</div>}
         </div>
       </div>
-      {d.reasons.length > 0 && <ul className="why">{d.reasons.slice(0, 3).map(r => <li key={r}>{r}</li>)}</ul>}
+      {d.reasons.length > 0 && <ul className="why">{d.reasons.slice(0, 3).map(r => <li key={r}>{plainText(r)}</li>)}</ul>}
 
       {d.rules && d.rules.length > 0 && <Details title="Your trading rules"
         hint={`${d.rules.filter(r => r.matched).length} of ${d.rules.length} matched`}>
@@ -125,8 +125,8 @@ export function DecisionPanel() {
                 <td style={{ color: SIGNAL[h.condition]?.tone ? `var(--${SIGNAL[h.condition].tone})` : undefined }}>{SIGNAL[h.condition]?.text ?? h.condition}</td>
                 <td>{plain(SETUP, h.classification)}</td>
                 <td className="num-r">{h.bullish_score.toFixed(0)}</td><td className="num-r">{h.bearish_score.toFixed(0)}</td>
-                <td>{h.entry_permitted ? `✓ ${h.contract ?? ""}` : "—"}</td>
-                <td className="muted">{h.reasons[0]}</td>
+                <td>{h.entry_permitted ? `✓ ${h.contract ? option(h.contract).name : ""}` : "—"}</td>
+                <td className="muted">{plainText(h.reasons[0] ?? "")}</td>
                 <td><button className="btn-ghost" title="Re-run this signal from its saved data"
                   onClick={() => { sessionStorage.setItem(REPLAY_KEY, h.id); location.hash = "reports"; }}>Replay</button></td>
               </tr>))}</tbody>

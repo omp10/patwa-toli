@@ -6,6 +6,7 @@ import { BAD, Banner, Details, EXIT, GOOD, Kpi, Kpis, MUTED, Pnl, RULE, SETUP, S
 type Brief = { trades: number; win_rate: number | null; net_pnl: number; gross_pnl: number; total_costs: number;
   profit_factor: number | null; expectancy: number | null; avg_r: number | null; max_drawdown: number;
   max_consecutive_losses: number; avg_holding_minutes: number | null };
+const failure = (e: string | null) => e?.startsWith("interrupted") ? "Stopped halfway because the system restarted. Run it again." : e ?? "";
 type Run = { id: string; name: string; created_at: string; status: string; progress: number; error: string | null;
   params: { from: string; to: string; timeframes: string[]; override_changes?: { path: string; old: unknown; new: unknown }[] };
   strategy_version: string; comparison: ({ timeframe: string; signals: number } & Brief)[] | null; warnings: string[] | null };
@@ -132,7 +133,7 @@ function RunDetail({ id }: { id: string }) {
   useEffect(() => { if (tf) api<Trade[]>(`/api/backtests/${id}/trades?timeframe=${tf}`).then(setTrades).catch(() => {}); }, [id, tf]);
   if (!r) return <div className="card">Loading…</div>;
   const res = r.results;
-  if (!res) return <div className="card">{r.status === "failed" ? <span style={{ color: BAD }}>{r.error}</span> : `Status: ${r.status}`}</div>;
+  if (!res) return <div className="card">{r.status === "failed" ? <span style={{ color: BAD }}>{failure(r.error)}</span> : `Status: ${r.status}`}</div>;
   const t = res.timeframes[tf];
   const s = t?.summary ?? {};
   const v = res.validation.by_timeframe[tf];
@@ -234,7 +235,7 @@ export function BacktestPage({ canRun, isAdmin }: { canRun: boolean; isAdmin: bo
             <td data-l="When" style={td}>{istDT(r.created_at)}</td><td className="stack-title" style={td}><b>{r.name}</b></td><td data-l="Days" style={td}>{r.params.from} → {r.params.to}</td>
             <td data-l="Status" style={{ ...td, color: STATUS[r.status] }}>{STATUS_TEXT[r.status] ?? r.status}{r.status === "running" && ` ${r.progress}%`}</td>
             <td data-l="Result" style={td}>{best ? <span>{best.trades} trades, <Pnl v={best.net_pnl} /> <span className="muted">({best.timeframe})</span></span>
-              : r.error ? <span style={{ color: BAD }}>{r.error.slice(0, 60)}</span> : "—"}</td>
+              : r.error ? <span style={{ color: BAD }}>{failure(r.error).slice(0, 80)}</span> : "—"}</td>
             <td style={td} onClick={e => e.stopPropagation()}>
               {canRun && ["queued", "running"].includes(r.status) && <button onClick={() => send(`/api/backtests/${r.id}/cancel`, "POST").then(load)}>Stop</button>}
               {isAdmin && !["running", "cancelling"].includes(r.status) && <button className="btn-ghost" onClick={() =>

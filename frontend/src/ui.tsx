@@ -106,7 +106,7 @@ export const SIGNAL: Record<string, { text: string; tone: "good" | "bad" | "warn
 export const SETUP: Record<string, string> = { A_PLUS: "A+ setup", QUALIFIED: "Good setup", WATCH: "Watch only", NO_TRADE: "No setup" };
 export const EXIT: Record<string, string> = {
   stop_loss: "Stop-loss hit", breakeven_stop: "Stopped at cost", trailing_stop: "Trailing stop hit",
-  target1: "Target 1 hit", target2: "Target 2 hit", time_exit: "Held too long", session_end: "Market closing",
+  target1: "Target 1 hit", target1_partial: "Target 1 hit", target2: "Target 2 hit", time_exit: "Held too long", session_end: "Market closing",
   market_condition: "Market turned unsafe", opposite_signal: "Signal reversed", technical_reversal: "Chart reversed",
   kill_switch: "Kill switch", manual: "Closed by hand",
 };
@@ -130,8 +130,18 @@ export const plainText = (msg: string) => msg
   .replace(/\bbull (\d+) \/ bear (\d+)/g, "up score $1, down score $2")
   .replace(/\b(BULLISH|BEARISH|NEUTRAL|NO_TRADE)\b/g, s => SIGNAL[s].text.toLowerCase())
   .replace(/\b(A_PLUS|QUALIFIED|WATCH)\b/g, s => SETUP[s])
-  .replace(/\b[a-z]+_[a-z_]+\b/g, s => plain({ ...RULE, ...EXIT }, s).toLowerCase())
-  .replace(/ -> /g, " → ");
+  .replace(/\b[a-z]+\d*_[a-z_]+\b/g, s => plain({ ...RULE, ...EXIT }, s).toLowerCase())
+  .replace(/^daily loss limit: day P&L -([\d.]+) <= -([\d.]+)/, (_, a, b) => `Daily loss limit reached: lost ${rupees(a)}, limit ${rupees(b)}`)
+  .replace(/\bBUY (?:CALL|PUT) (?=NIFTY \d+ (?:CALL|PUT))/g, "buy ")
+  .replace(/\b(?:Qualified|(A\+)) (bullish|bearish) setup/g, (_, a, d) => `${a ?? "Good"} setup to buy a ${d === "bullish" ? "CALL" : "PUT"}`)
+  .replace(/\b(bullish|bearish) (?:score )?([\d.]+) vs ([\d.]+)/g, (_, d, a, b) => `${d === "bullish" ? "up" : "down"} score ${Math.round(+a)} against ${Math.round(+b)}`)
+  .replace(/\b(bullish|bearish) score ([\d.]+) below (\d+)/g, (_, d, a, b) => `${d === "bullish" ? "up" : "down"} score ${a} is too low, needs ${b}`)
+  .replace(/P&L ([+-])([\d.]+)/g, (_, s, n) => `${s === "+" ? "profit" : "loss"} ${rupees(n)}`)
+  .replace(/ @ ([\d.]+)/g, " at ₹$1")
+  .replace(/^Market condition /, "")
+  .replace(/ -> /g, " → ")
+  .replace(/^[a-z]/, c => c.toUpperCase());
+const rupees = (n: string) => "₹" + Math.round(+n).toLocaleString("en-IN");
 export const BROKER: Record<string, string> = { angelone: "Angel One", mock: "Practice data" };
 export const side = (d?: string | null) => d === "CE" || d === "CALL" ? "CALL" : d === "PE" || d === "PUT" ? "PUT" : d ?? "—";
 
