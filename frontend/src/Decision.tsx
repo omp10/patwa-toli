@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { REPLAY_KEY } from "./Reports";
-import { Details, SETUP, SIGNAL, ist, plain, side } from "./ui";
+import { Details, SETUP, SIGNAL, ist, plain, side, option } from "./ui";
 
 type ParamScore = { parameter: string; weight: number; available: boolean; bullish_points: number; bearish_points: number };
 type Decision = {
@@ -65,7 +65,7 @@ export function DecisionPanel() {
         <div>
           <div className="signal-word" style={{ color: tone ? `var(--${tone})` : undefined }}>{headline}</div>
           <div className="signal-sub">{d.entry_permitted && d.contract
-            ? <>Option: <b>{d.contract.quote.symbol}</b> ({d.contract.moneyness})</>
+            ? <>Option: <b title={d.contract.quote.symbol}>{option(d.contract.quote.symbol).name}</b>{option(d.contract.quote.symbol).expiry && `, expires ${option(d.contract.quote.symbol).expiry}`}</>
             : sig.help}</div>
           <div className="signal-entry" style={{ color: d.entry_permitted ? "var(--good)" : "var(--text-muted)" }}>
             {d.entry_permitted ? "✓ A paper trade is allowed" : "✗ No trade now"} · {plain(SETUP, d.classification)}

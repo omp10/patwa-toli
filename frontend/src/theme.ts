@@ -10,7 +10,7 @@ const media = () => window.matchMedia("(prefers-color-scheme: light)");
 
 export const themeChoice = (): ThemeChoice => {
   const v = localStorage.getItem(KEY);
-  return v === "light" || v === "system" ? v : "dark";
+  return v === "dark" || v === "system" ? v : "light";
 };
 const resolve = (c: ThemeChoice): Theme => (c === "system" ? (media().matches ? "light" : "dark") : c);
 export const currentTheme = (): Theme => resolve(themeChoice());
@@ -18,7 +18,7 @@ export const currentTheme = (): Theme => resolve(themeChoice());
 export function applyTheme(): void {
   const t = currentTheme();
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#f4f6fa" : "#0a0d13");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#fcfcfc" : "#0a0a0a");
   window.dispatchEvent(new Event(EVENT));
 }
 
@@ -49,7 +49,7 @@ export function chartColors() {
   const s = getComputedStyle(document.documentElement);
   const v = (name: string) => s.getPropertyValue(name).trim();
   return {
-    surface: v("--surface"), grid: v("--chart-grid"), text: v("--text-2"), accent: v("--accent-2"),
+    surface: v("--surface"), grid: v("--chart-grid"), text: v("--text-2"), accent: v("--chart-blue"),
     good: v("--good"), bad: v("--bad"), warn: v("--warn"), muted: v("--text-muted"), pink: v("--chart-pink"),
   };
 }

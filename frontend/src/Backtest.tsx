@@ -225,15 +225,15 @@ export function BacktestPage({ canRun, isAdmin }: { canRun: boolean; isAdmin: bo
     <section className="card">
       <div className="section-head"><h2>Past tests</h2><span className="muted" style={{ fontSize: 12.5 }}>Click one to see its result</span></div>
       {runs.length === 0 ? <div className="empty">No tests yet.</div> :
-      <table style={table}><thead><tr>{["When", "Name", "Days", "Status", "Result", ""]
+      <table className="stack" style={table}><thead><tr>{["When", "Name", "Days", "Status", "Result", ""]
         .map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{runs.map(r => {
           const best = r.comparison?.find(c => c.timeframe === "10m") ?? r.comparison?.[0];
           return <tr key={r.id} className="clickable" style={{ background: open === r.id ? "var(--surface-2)" : undefined }}
             onClick={() => setOpen(open === r.id ? null : r.id)}>
-            <td style={td}>{istDT(r.created_at)}</td><td style={td}><b>{r.name}</b></td><td style={td}>{r.params.from} → {r.params.to}</td>
-            <td style={{ ...td, color: STATUS[r.status] }}>{STATUS_TEXT[r.status] ?? r.status}{r.status === "running" && ` ${r.progress}%`}</td>
-            <td style={td}>{best ? <>{best.trades} trades, <Pnl v={best.net_pnl} /> <span className="muted">({best.timeframe})</span></>
+            <td data-l="When" style={td}>{istDT(r.created_at)}</td><td className="stack-title" style={td}><b>{r.name}</b></td><td data-l="Days" style={td}>{r.params.from} → {r.params.to}</td>
+            <td data-l="Status" style={{ ...td, color: STATUS[r.status] }}>{STATUS_TEXT[r.status] ?? r.status}{r.status === "running" && ` ${r.progress}%`}</td>
+            <td data-l="Result" style={td}>{best ? <span>{best.trades} trades, <Pnl v={best.net_pnl} /> <span className="muted">({best.timeframe})</span></span>
               : r.error ? <span style={{ color: BAD }}>{r.error.slice(0, 60)}</span> : "—"}</td>
             <td style={td} onClick={e => e.stopPropagation()}>
               {canRun && ["queued", "running"].includes(r.status) && <button onClick={() => send(`/api/backtests/${r.id}/cancel`, "POST").then(load)}>Stop</button>}

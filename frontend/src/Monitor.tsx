@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Banner, Card, Details, Kpi, Kpis, MUTED, Pill, istDT, num, table, td, th } from "./ui";
+import { BROKER, Banner, Card, Details, Kpi, Kpis, MUTED, Pill, istDT, num, plain, table, td, th } from "./ui";
 
 type Stage = { stage: string; label: string; warn_ms: number; n: number; p50?: number; p95?: number; max?: number;
   last?: number; last_at?: string };
@@ -32,15 +32,15 @@ export function MonitorPage() {
   const decision = d.stages.find(s => s.stage === "order") ?? d.stages[d.stages.length - 1];
   return <>
     {!d.worker_running ? <Banner tone="bad"><b>Market data is not running.</b> Start the market-data service; until then there are no prices, signals or trades.</Banner>
-      : !c?.connected ? <Banner tone="bad"><b>Not connected to {d.broker ?? "the broker"}.</b> {c?.last_error ?? "It will keep trying to reconnect."}</Banner>
+      : !c?.connected ? <Banner tone="bad"><b>Not connected to {d.broker ? plain(BROKER, d.broker) : "the broker"}.</b> {c?.last_error ?? "It will keep trying to reconnect."}</Banner>
       : late ? <Banner tone="warn"><b>Prices are late:</b> the last one arrived {num(age, 0)} seconds ago.</Banner>
       : slow.length ? <Banner tone="warn"><b>Connected, but some steps are slow:</b> {slow.map(s => s.label).join(", ")}.</Banner>
-      : <Banner tone="good"><b>All good.</b> Connected to {d.broker}, {d.market_open ? "prices are arriving on time" : "market is closed"}.</Banner>}
+      : <Banner tone="good"><b>All good.</b> Connected to {plain(BROKER, d.broker)}, {d.market_open ? "prices are arriving on time" : "market is closed"}.</Banner>}
     <Card title="Broker connection" right={link}>
       <Kpis>
-        <Kpi label="Broker" sub={d.market_open == null ? undefined : d.market_open ? "market open" : "market closed"}>{d.broker ?? "—"}</Kpi>
+        <Kpi label="Broker" sub={d.market_open == null ? undefined : d.market_open ? "market open" : "market closed"}>{plain(BROKER, d.broker)}</Kpi>
         <Kpi label="Last price received" tone={late ? "bad" : undefined} sub={istDT(d.last_tick_at)}>{age == null ? "—" : `${num(age, 1)} s ago`}</Kpi>
-        <Kpi label="Signal to paper order" sub="typical time, in 95 of 100 cases">{fmt(decision?.p95)}</Kpi>
+        <Kpi label="Time to place a trade" sub="usual time after a candle closes">{fmt(decision?.p50)}</Kpi>
         <Kpi label="Connection drops" sub={`${c?.reconnects ?? 0} reconnects since start`}>{c?.disconnects ?? "—"}</Kpi>
       </Kpis>
       <Details title="Connection history">

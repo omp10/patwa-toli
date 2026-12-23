@@ -69,7 +69,7 @@ export function NiftyChart() {
         <h2>NIFTY 50 chart</h2>
         <Tabs value={tf} onChange={setTf} options={CHART_TFS.map(x => [x, x] as [string, string])} />
         <span className="right muted" style={{ fontSize: 12 }}>
-          <span style={{ color: "var(--accent-2)" }}>━ WMA 3</span>&nbsp; <span style={{ color: "var(--chart-pink)" }}>━ WMA 10</span>&nbsp;{" "}
+          <span style={{ color: "var(--chart-blue)" }}>━ WMA 3</span>&nbsp; <span style={{ color: "var(--chart-pink)" }}>━ WMA 10</span>&nbsp;{" "}
           <span style={{ color: "var(--warn)" }}>━ EMA 50</span>
         </span>
       </div>

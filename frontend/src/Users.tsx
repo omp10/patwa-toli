@@ -1,22 +1,37 @@
 import { useEffect, useState } from "react";
 import { api, send } from "./api";
-import { BAD, GOOD, MUTED, btn, input, istDT, table, td, th } from "./ui";
+import { settingName } from "./Config";
+import { BAD, Details, GOOD, MUTED, btn, input, istDT, plain, table, td, th } from "./ui";
 import { type ThemeChoice, setThemeChoice, themeChoice } from "./theme";
 
 type User = { id: string; email: string; role: string; is_active: boolean; created_at: string; last_login_at: string | null };
 type Audit = { id: number; ts: string; email: string | null; action: string; detail: Record<string, unknown> };
 const ROLES = ["admin", "operator", "viewer"];
 
-/** Audit detail as key/value chips; nested values stay compact JSON. */
+/** Activity types in plain words. */
+const ACTION: Record<string, string> = {
+  login: "Signed in", login_failed: "Failed sign-in", logout_all: "Signed out everywhere", password_changed: "Changed password",
+  config_change: "Changed settings", kill_switch_on: "Stopped trading", kill_switch_off: "Resumed trading",
+  user_created: "Added a person", user_updated: "Changed a person's access", password_reset: "Reset a password",
+  sessions_revoked: "Signed someone out", alert_prefs_changed: "Changed alert settings",
+  notification_prefs_changed: "Changed Telegram/email settings", notification_test: "Sent a test message",
+  backtest_started: "Started a backtest", backtest_deleted: "Deleted a backtest", report_exported: "Downloaded a report",
+  daily_report_sent: "Daily report sent",
+};
+const KEY: Record<string, string> = { ip: "from", note: "why", changes: "changed", version_id: "version" };
+type Diff = { path: string; old: unknown; new: unknown };
+const val = (v: unknown): string => v == null ? "none" : typeof v === "string" ? v : typeof v === "boolean" ? (v ? "yes" : "no")
+  : Array.isArray(v) ? v.map(x => x && typeof x === "object" && "path" in x
+    ? `${settingName((x as Diff).path)}: ${val((x as Diff).old)} → ${val((x as Diff).new)}` : val(x)).join(", ")
+  : typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k.replace(/_/g, " ")}: ${val(x)}`).join(", ") : String(v);
+
+/** What an activity changed, as readable "name value" text; internal ids are left out. */
 function Detail({ d }: { d: Record<string, unknown> }) {
-  const entries = Object.entries(d ?? {});
+  const entries = Object.entries(d ?? {}).filter(([k]) => k !== "target");
   if (!entries.length) return <span style={{ color: MUTED }}>—</span>;
-  return <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 6px" }}>
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", fontSize: 13 }}>
     {entries.map(([k, v]) => {
-      const text = typeof v === "string" ? v : JSON.stringify(v);
-      return <span key={k} title={text} style={{ fontSize: 11.5, fontFamily: "var(--mono)", background: "var(--surface-2)",
-        border: "1px solid var(--border)", borderRadius: 5, padding: "1px 6px", maxWidth: 520, overflow: "hidden",
-        textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ color: MUTED }}>{k}</span> {text}</span>;
+      return <span key={k} style={{ overflowWrap: "anywhere" }}><span style={{ color: MUTED }}>{KEY[k] ?? k.replace(/_/g, " ")}</span> {val(v)}</span>;
     })}
   </div>;
 }
@@ -33,15 +48,15 @@ export function UsersPage({ meId }: { meId: string }) {
       <div className="section-head"><h2>People who can sign in</h2></div>
       <div className="help">Admin: everything · Operator: can stop trading and close trades · Viewer: can only look.</div>
       {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
-      <table style={table}><thead><tr>{["Email", "Role", "Status", "Last sign-in", "Added", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+      <table className="stack" style={table}><thead><tr>{["Email", "Role", "Status", "Last sign-in", "Added", ""].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{users.map(u => <tr key={u.id}>
-          <td style={td}>{u.email}{u.id === meId && <span style={{ opacity: 0.6 }}> (you)</span>}</td>
-          <td style={td}><select style={btn} value={u.role} disabled={u.id === meId}
+          <td className="stack-title" style={td}>{u.email}{u.id === meId && <span style={{ opacity: 0.6 }}> (you)</span>}</td>
+          <td data-l="Role" style={td}><select style={btn} value={u.role} disabled={u.id === meId}
             onChange={e => act(send(`/api/users/${u.id}`, "PATCH", { role: e.target.value }), `${u.email} is now ${e.target.value}; signed out everywhere`)}>
             {ROLES.map(r => <option key={r}>{r}</option>)}</select></td>
-          <td style={{ ...td, color: u.is_active ? GOOD : MUTED }}>{u.is_active ? "active" : "disabled"}</td>
-          <td style={td}>{istDT(u.last_login_at)}</td><td style={td}>{istDT(u.created_at)}</td>
-          <td style={{ ...td, display: "flex", gap: 6 }}>{u.id !== meId && <>
+          <td data-l="Status" style={{ ...td, color: u.is_active ? GOOD : MUTED }}>{u.is_active ? "active" : "disabled"}</td>
+          <td data-l="Last sign-in" style={td}>{istDT(u.last_login_at)}</td><td data-l="Added" style={td}>{istDT(u.created_at)}</td>
+          <td style={{ ...td, display: "flex", gap: 6, flexWrap: "wrap" }}>{u.id !== meId && <>
             <button style={btn} onClick={() => act(send(`/api/users/${u.id}`, "PATCH", { is_active: !u.is_active }),
               `${u.email} ${u.is_active ? "disabled" : "enabled"}`)}>{u.is_active ? "Disable" : "Enable"}</button>
             <button style={btn} onClick={() => { const pw = prompt(`New password for ${u.email} (min 10 chars, not only letters or digits)`);
@@ -63,9 +78,9 @@ export function UsersPage({ meId }: { meId: string }) {
 }
 
 const GROUPS: Record<string, string> = {
-  "": "All activity", "login,login_failed,logout_all,password_changed": "Logins & sessions",
-  "config_change": "Configuration changes", "kill_switch_on,kill_switch_off": "Kill switch",
-  "user_created,user_updated,password_reset,sessions_revoked": "User management", "alert_prefs_changed": "Alert settings",
+  "": "All activity", "login,login_failed,logout_all,password_changed": "Sign-ins",
+  "config_change": "Settings changes", "kill_switch_on,kill_switch_off": "Trading stopped / resumed",
+  "user_created,user_updated,password_reset,sessions_revoked": "People", "alert_prefs_changed": "Alert settings",
 };
 
 export function AuditPage() {
@@ -76,11 +91,11 @@ export function AuditPage() {
     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}><b>Who did what</b>
       <select style={btn} value={action} onChange={e => setAction(e.target.value)}>
         {Object.entries(GROUPS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
-    <table style={table}><thead><tr>{["Time", "User", "Action", "Detail"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+    <table className="stack" style={table}><thead><tr>{["When", "Who", "What", "Details"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
       <tbody>{rows.map(a => <tr key={a.id}><td style={{ ...td, whiteSpace: "nowrap", color: "var(--text-2)" }}>{istDT(a.ts)}</td>
-        <td style={{ ...td, whiteSpace: "nowrap" }}>{a.email ?? "system"}</td>
+        <td style={{ ...td, whiteSpace: "nowrap" }}>{a.email ?? (a.action === "login_failed" ? "unknown" : "system")}</td>
         <td style={{ ...td, whiteSpace: "nowrap", fontWeight: 600, color: a.action === "login_failed" ? BAD : undefined }}>
-          {a.action.replace(/_/g, " ")}</td>
+          {plain(ACTION, a.action)}</td>
         <td style={td}><Detail d={a.detail} /></td></tr>)}</tbody></table>
   </div>;
 }
@@ -89,9 +104,10 @@ export function AccountPage({ email, onToken }: { email: string; onToken: (t: st
   const [cur, setCur] = useState(""), [pw, setPw] = useState(""), [pw2, setPw2] = useState("");
   const [msg, setMsg] = useState<[string, string] | null>(null);
   return <><Appearance /><div className="card">
-    <b>My account</b> · {email}
+    <div className="section-head"><h2>Sign-in and password</h2><span className="muted">{email}</span></div>
     {msg && <div style={{ color: msg[0], margin: "6px 0" }}>{msg[1]}</div>}
-    <form style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }} onSubmit={e => {
+    <Details title="Change password">
+    <form style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0" }} onSubmit={e => {
       e.preventDefault();
       if (pw !== pw2) return setMsg([BAD, "New passwords do not match"]);
       send<{ access_token: string }>("/api/auth/change-password", "POST", { current_password: cur, new_password: pw })
@@ -103,13 +119,16 @@ export function AccountPage({ email, onToken }: { email: string; onToken: (t: st
       <input style={input} type="password" placeholder="repeat new password" value={pw2} onChange={e => setPw2(e.target.value)} />
       <button style={btn} disabled={!cur || !pw}>Change password</button>
     </form>
+    </Details>
+    <Details title="Lost a device?" hint="sign out everywhere, including here">
     <button style={btn} onClick={() => confirm("Sign out on every device, including this one?") &&
       send("/api/auth/logout-all", "POST").then(() => onToken(null))}>Sign out everywhere</button>
+    </Details>
   </div></>;
 }
 
 const THEMES: [ThemeChoice, string, string][] = [
-  ["dark", "Dark", "Trading-terminal dark"], ["light", "Light", "Bright, for daylight and print"],
+  ["dark", "Dark", "Black, easy at night"], ["light", "Light", "Bright, for daylight and print"],
   ["system", "System", "Follow this device's setting"],
 ];
 

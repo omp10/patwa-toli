@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { Banner, Details, EXIT, Kpi, Kpis, Meter, Pnl, RULE, inr, ist, num, plain } from "./ui";
+import { Banner, Details, EXIT, Kpi, Kpis, Meter, Pnl, RULE, inr, ist, num, option, plain } from "./ui";
 
 type Pos = { trade_id: string; symbol: string; direction: string; qty_open: number; initial_qty: number;
   entry_price: number; stop: number; target1: number; target2: number; t1_done: boolean; trailing_active: boolean;
@@ -96,31 +96,31 @@ export function TradingPanel({ canOperate }: { canOperate: boolean }) {
         <div className="section-head"><h2>Open trades</h2>
           <div className="right"><a href="#trades" style={{ fontSize: 13 }}>All trades →</a></div></div>
         {s.open_positions.length === 0 ? <div className="empty">No open trades right now.</div> : (
-          <table>
+          <table className="stack">
             <thead><tr><th>Option</th><th className="num-r">Qty</th><th className="num-r">Bought at</th><th className="num-r">Now</th>
               <th className="num-r">Profit / loss</th><th className="num-r">Stop-loss</th><th className="num-r">Target</th><th /></tr></thead>
             <tbody>{s.open_positions.map(p => (
               <tr key={p.trade_id}>
-                <td><b>{p.symbol}</b><div className="muted" style={{ fontSize: 12 }}>since {ist(p.entry_ts)}</div></td>
-                <td className="num-r">{p.qty_open}</td>
-                <td className="num-r">₹{num(p.entry_price)}</td>
-                <td className="num-r">₹{num(p.bid)}</td>
-                <td className="num-r"><Pnl v={p.unrealized} /></td>
-                <td className="num-r">₹{num(p.stop)}{p.trailing_active && <div className="muted" style={{ fontSize: 11 }}>trailing</div>}</td>
-                <td className="num-r">₹{num(p.t1_done ? p.target2 : p.target1)}
-                  <div className="muted" style={{ fontSize: 11 }}>{p.t1_done ? "T1 done, next T2" : "T1"}</div></td>
+                <td className="stack-title nowrap" title={p.symbol}><b>{option(p.symbol).name}</b><div className="muted" style={{ fontSize: 12 }}>since {ist(p.entry_ts)}</div></td>
+                <td data-l="Qty" className="num-r">{p.qty_open}</td>
+                <td data-l="Bought at" className="num-r">₹{num(p.entry_price)}</td>
+                <td data-l="Now" className="num-r">₹{num(p.bid)}</td>
+                <td data-l="Profit / loss" className="num-r"><Pnl v={p.unrealized} /></td>
+                <td data-l="Stop-loss" className="num-r">₹{num(p.stop)}{p.trailing_active && <div className="muted" style={{ fontSize: 11 }}>trailing</div>}</td>
+                <td data-l="Target" className="num-r">₹{num(p.t1_done ? p.target2 : p.target1)}
+                  <div className="muted" style={{ fontSize: 11 }}>{p.t1_done ? "first target done" : "first target"}</div></td>
                 <td>{canOperate && <button onClick={() => close(p.trade_id)}>Close</button>}</td>
               </tr>))}</tbody>
           </table>)}
         <Details title="Closed today" hint={`${closedToday.length} trade${closedToday.length === 1 ? "" : "s"}`}>
           {closedToday.length === 0 ? <div className="empty">No trades closed today.</div> : (
-            <table>
+            <table className="stack">
               <thead><tr><th>Option</th><th className="num-r">Bought</th><th className="num-r">Sold</th><th>Why it closed</th>
                 <th className="num-r">Profit / loss</th><th>Closed</th></tr></thead>
               <tbody>{closedToday.map(t => (
-                <tr key={t.id}><td>{t.symbol}</td><td className="num-r">₹{num(t.entry_price)}</td>
-                  <td className="num-r">₹{num(t.exit_price)}</td><td>{plain(EXIT, t.exit_reason)}</td>
-                  <td className="num-r"><Pnl v={t.realized_pnl} /></td><td>{t.exit_ts ? ist(t.exit_ts) : ""}</td></tr>))}</tbody>
+                <tr key={t.id}><td className="stack-title nowrap" title={t.symbol}>{option(t.symbol).name}</td><td data-l="Bought" className="num-r">₹{num(t.entry_price)}</td>
+                  <td data-l="Sold" className="num-r">₹{num(t.exit_price)}</td><td data-l="Why it closed">{plain(EXIT, t.exit_reason)}</td>
+                  <td data-l="Profit / loss" className="num-r"><Pnl v={t.realized_pnl} /></td><td data-l="Closed">{t.exit_ts ? ist(t.exit_ts) : ""}</td></tr>))}</tbody>
             </table>)}
         </Details>
         <Details title="Trades the safety rules blocked" hint={risk.length ? `${risk.length} recent` : "none"}>

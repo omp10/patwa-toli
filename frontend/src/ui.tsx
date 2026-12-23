@@ -118,6 +118,21 @@ export const RULE: Record<string, string> = {
 };
 export const plain = (map: Record<string, string>, code?: string | null) =>
   code ? map[code] ?? code.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase()) : "—";
+/** "NIFTY22DEC2626200CE" -> name "NIFTY 26200 CALL", expiry "22 Dec". Unknown formats are shown as they are. */
+export function option(symbol?: string | null): { name: string; expiry: string } {
+  const m = /^([A-Z]+?)(\d{2})([A-Z]{3})\d{2}(\d+)(CE|PE)$/.exec(symbol ?? "");
+  return m ? { name: `${m[1]} ${m[4]} ${m[5] === "CE" ? "CALL" : "PUT"}`, expiry: `${m[2]} ${m[3][0]}${m[3].slice(1).toLowerCase()}` }
+    : { name: symbol ?? "—", expiry: "" };
+}
+/** Engine messages (alerts) in plain words: option names, rule codes, conditions and scores. */
+export const plainText = (msg: string) => msg
+  .replace(/\b[A-Z]+\d{2}[A-Z]{3}\d{7,}(CE|PE)\b/g, s => option(s).name)
+  .replace(/\bbull (\d+) \/ bear (\d+)/g, "up score $1, down score $2")
+  .replace(/\b(BULLISH|BEARISH|NEUTRAL|NO_TRADE)\b/g, s => SIGNAL[s].text.toLowerCase())
+  .replace(/\b(A_PLUS|QUALIFIED|WATCH)\b/g, s => SETUP[s])
+  .replace(/\b[a-z]+_[a-z_]+\b/g, s => plain({ ...RULE, ...EXIT }, s).toLowerCase())
+  .replace(/ -> /g, " → ");
+export const BROKER: Record<string, string> = { angelone: "Angel One", mock: "Practice data" };
 export const side = (d?: string | null) => d === "CE" || d === "CALL" ? "CALL" : d === "PE" || d === "PUT" ? "PUT" : d ?? "—";
 
 // ---- icons (stroke icons, inherit currentColor) ----

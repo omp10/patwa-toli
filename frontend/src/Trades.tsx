@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { BAD, Details, EXIT, Kpi, Kpis, Pill, Pnl, Tabs, inr, istDT, mins, num, plain, side } from "./ui";
+import { BAD, Details, EXIT, Kpi, Kpis, Pill, Pnl, Tabs, inr, istDT, mins, num, option, plain, side } from "./ui";
 
 type Trade = { id: string; status: string; symbol: string; direction: string; initial_qty: number; qty_open: number;
   entry_price: number; entry_ts: string; stop_loss: number; initial_stop: number; target1: number; target2: number;
@@ -22,9 +22,9 @@ function TradeDetail({ id, close }: { id: string; close: () => void }) {
       <div onClick={e => e.stopPropagation()} className="card" style={{ maxWidth: 900, width: "100%" }}>
         {!d ? "Loading…" : <>
           <div className="section-head">
-            <h2>{d.symbol}</h2>
+            <h2 title={d.symbol}>{option(d.symbol).name}</h2>
             <Pill tone={d.status === "OPEN" ? "good" : undefined}>{d.status === "OPEN" ? "Open" : "Closed"}</Pill>
-            <span className="muted">Bought a {side(d.direction)}</span>
+            <span className="muted">{option(d.symbol).expiry ? `expires ${option(d.symbol).expiry}` : `Bought a ${side(d.direction)}`}</span>
             <div className="right"><button onClick={close}>Close</button></div>
           </div>
           <Kpis>
@@ -86,21 +86,22 @@ export function TradesPage() {
       </div>
       {trades.length === 0 ? <div className="empty">No trades yet.</div> : (
         <div style={{ overflowX: "auto" }}>
-          <table>
+          <table className="stack">
             <thead><tr><th>Bought</th><th>Option</th><th className="num-r">Qty</th><th className="num-r">Buy price</th>
               <th className="num-r">Sell / now</th><th className="num-r">Profit / loss</th><th>Result</th><th className="num-r">Held</th></tr></thead>
             <tbody>{trades.map(t => {
               const p = pos[t.id];
               const isOpen = t.status === "OPEN";
               return <tr key={t.id} className="clickable" onClick={() => setOpen(t.id)} title="Click for full details">
-                <td>{istDT(t.entry_ts)}</td>
-                <td><b>{t.symbol}</b></td>
-                <td className="num-r">{isOpen ? `${t.qty_open}/${t.initial_qty}` : t.initial_qty}</td>
-                <td className="num-r">₹{num(t.entry_price)}</td>
-                <td className="num-r">₹{num(isOpen ? p?.bid : t.exit_price)}</td>
-                <td className="num-r"><Pnl v={isOpen ? p?.unrealized : t.realized_pnl} /></td>
-                <td>{isOpen ? <Pill tone="good" dot live>Open</Pill> : plain(EXIT, t.exit_reason)}</td>
-                <td className="num-r">{mins(t.entry_ts, t.exit_ts)}</td>
+                <td data-l="Bought" className="nowrap">{istDT(t.entry_ts)}</td>
+                <td className="stack-title nowrap" title={t.symbol}><b>{option(t.symbol).name}</b>
+                  {option(t.symbol).expiry && <div className="muted" style={{ fontSize: 12 }}>expires {option(t.symbol).expiry}</div>}</td>
+                <td data-l="Qty" className="num-r">{isOpen ? `${t.qty_open}/${t.initial_qty}` : t.initial_qty}</td>
+                <td data-l="Buy price" className="num-r">₹{num(t.entry_price)}</td>
+                <td data-l={isOpen ? "Price now" : "Sell price"} className="num-r">₹{num(isOpen ? p?.bid : t.exit_price)}</td>
+                <td data-l="Profit / loss" className="num-r"><Pnl v={isOpen ? p?.unrealized : t.realized_pnl} /></td>
+                <td data-l="Result">{isOpen ? <Pill tone="good" dot live>Open</Pill> : plain(EXIT, t.exit_reason)}</td>
+                <td data-l="Held" className="num-r nowrap">{mins(t.entry_ts, t.exit_ts)}</td>
               </tr>;
             })}</tbody>
           </table>

@@ -184,9 +184,9 @@ function Sparkline() {
   return (
     <svg className="auth-chart" viewBox="0 0 100 70" preserveAspectRatio="none">
       <defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0" stopColor="#4c8dff" stopOpacity=".35" /><stop offset="1" stopColor="#4c8dff" stopOpacity="0" /></linearGradient></defs>
+        <stop offset="0" stopColor="var(--text)" stopOpacity=".12" /><stop offset="1" stopColor="var(--text)" stopOpacity="0" /></linearGradient></defs>
       <path d={`${d} L100,70 L0,70 Z`} fill="url(#sg)" />
-      <path d={d} fill="none" stroke="#6ea4ff" strokeWidth=".6" vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke="var(--text)" strokeWidth=".6" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -217,7 +217,7 @@ function SignIn({ health, error, setError, onSignedIn }: { health: Health | null
           <div className="brand-mark">PT</div>
           <div><div className="brand-name">PATWA TOLI A+ ULTRA</div><div className="brand-sub">NIFTY options intelligence</div></div>
         </div>
-        <h1>Trade the setup,<br />not the noise.</h1>
+        <h1>Trade the setup,<br /><span>not the noise.</span></h1>
         <p>Ten-parameter NIFTY analysis, graded setups and disciplined paper execution, with every decision explained and replayable.</p>
         <div className="auth-features">
           <div className="auth-feature">{Icon.bolt}<div><b>A+ setup detection</b>Bullish and bearish scores across 3/5/10-minute timeframes, with no-trade filters.</div></div>
@@ -348,7 +348,7 @@ function Shell({ me, page, health, error, setToken }: { me: Me; page: string; he
           {current === "account" && <AccountPage email={me.email} onToken={setToken} />}
         </div>
       </div>
-      <Toasts toasts={alerts.toasts} dismiss={alerts.dismiss} />
+      {current !== "alerts" && <Toasts toasts={alerts.toasts} dismiss={alerts.dismiss} />}
     </div>
   );
 }

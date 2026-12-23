@@ -204,7 +204,7 @@ const COMMON: [string, string, string, string][] = [
   ["risk.consecutive_loss_cooldown", "Pause after losses in a row", "Number of losing trades before a pause", "Money and risk"],
   ["risk.cooldown_minutes", "Pause length (minutes)", "How long the pause lasts", "Money and risk"],
   ["risk.stop_loss_pct", "Stop-loss (% of option price)", "Exit if the option falls this much", "Exits"],
-  ["risk.target_rr", "Targets (× risk)", "Target 1 and Target 2 as multiples of the risk, e.g. [1, 2]", "Exits"],
+  ["risk.target_rr", "Targets (× risk)", "Sell part at target 1, the rest at target 2. 2 means twice the amount risked", "Exits"],
   ["risk.max_holding_minutes", "Max time in a trade (minutes)", "Exit after this long", "Exits"],
   ["risk.square_off_time", "Close everything at", "End-of-day exit time (IST)", "Exits"],
   ["risk.entry_window", "Trading hours", "New trades only between these times (IST)", "Exits"],
@@ -213,6 +213,9 @@ const COMMON: [string, string, string, string][] = [
   ["thresholds.min_score_difference", "Minimum gap between scores", "Up and down scores must differ by this much", "Signals"],
   ["timeframes.active", "Candle size used for trading", "The main timeframe", "Signals"],
 ];
+/** Two-value settings get two labelled boxes instead of a [a, b] list. */
+const PAIR: Record<string, [string, string]> = { "risk.target_rr": ["Target 1", "Target 2"], "risk.entry_window": ["From", "To"] };
+export const settingName = (path: string) => COMMON.find(c => c[0] === path)?.[1] ?? path;
 const COMMON_GROUPS = ["Money and risk", "Exits", "Signals"];
 const SECTION: Record<string, string> = {
   weights: "Points per check (weights)", thresholds: "Score thresholds", timeframes: "Timeframes", decision: "Decision rules",
@@ -228,7 +231,15 @@ function Control({ path, value, edit, onChange }: { path: string[]; value: unkno
     onChange={e => onChange(path, e.target.value)}>{CHOICES[key].map(o => <option key={o}>{o}</option>)}</select>;
   if (typeof value === "number") return <input type="number" step="any" disabled={!edit} style={{ width: 140 }}
     value={value} onChange={e => e.target.value !== "" && onChange(path, Number(e.target.value))} />;
-  if (typeof value === "string") return <input disabled={!edit} style={{ width: 140 }} value={value} onChange={e => onChange(path, e.target.value)} />;
+  if (typeof value === "string") return <input type={key === "risk.square_off_time" ? "time" : "text"} disabled={!edit} style={{ width: 140 }}
+    value={value} onChange={e => e.target.value !== "" && onChange(path, e.target.value)} />;
+  if (PAIR[key] && Array.isArray(value) && value.length === 2) {
+    const isTime = typeof value[0] === "string";
+    return <span style={{ display: "inline-flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>{PAIR[key].map((l, i) =>
+      <label key={l} className="pair"><span className="muted">{l}</span>
+        <input type={isTime ? "time" : "number"} step={isTime ? undefined : "any"} disabled={!edit} value={value[i]}
+          onChange={e => e.target.value !== "" && onChange(path, value.map((v, j) => j === i ? (isTime ? e.target.value : Number(e.target.value)) : v))} /></label>)}</span>;
+  }
   return <input disabled={!edit} style={{ width: 180 }} value={text}
     onChange={e => { setText(e.target.value); try { onChange(path, JSON.parse(e.target.value)); } catch { /* keep typing */ } }} />;
 }
